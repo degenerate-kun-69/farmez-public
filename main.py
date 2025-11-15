@@ -28,13 +28,10 @@ import pyttsx3
 
 # LangChain V1.0 imports
 from langchain_community.llms import Ollama
-from langchain.agents import AgentExecutor, create_tool_calling_agent
-from langchain.tools import Tool
-from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain.agents import create_agent
+from langchain_core.tools import Tool
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
-from langchain.memory import ConversationBufferMemory
-from langchain_core.runnables.history import RunnableWithMessageHistory
-from langchain_community.chat_message_histories import ChatMessageHistory
 
 # ============================================================================
 # CONFIGURATION
@@ -355,7 +352,7 @@ def create_agricultural_agent():
     Create and configure the LangChain agent with Ollama LLM.
     
     Returns:
-        Configured AgentExecutor
+        Configured agent graph
     """
     
     # Initialize Ollama LLM
@@ -401,31 +398,16 @@ Available Tools:
 - GetApplicationSchedule: Timing and scheduling information
 - GetEnvironmentalImpactInfo: Sustainable practices guidance
 
-Remember: Your advice directly impacts farmers' livelihoods and the environment. Be accurate, responsible, and helpful.
-"""
+Remember: Your advice directly impacts farmers' livelihoods and the environment. Be accurate, responsible, and helpful."""
     
-    # Create prompt template with message placeholders
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", system_prompt),
-        MessagesPlaceholder(variable_name="chat_history", optional=True),
-        ("human", "{input}"),
-        MessagesPlaceholder(variable_name="agent_scratchpad")
-    ])
-    
-    # Create the agent
-    agent = create_tool_calling_agent(llm, tools, prompt)
-    
-    # Create agent executor
-    agent_executor = AgentExecutor(
-        agent=agent,
+    # Create the agent using new LangChain V1.0 API
+    agent = create_agent(
+        model=llm,
         tools=tools,
-        verbose=True,
-        handle_parsing_errors=True,
-        max_iterations=5,
-        return_intermediate_steps=False
+        system_prompt=system_prompt
     )
     
-    return agent_executor
+    return agent
 
 # ============================================================================
 # MAIN CLI APPLICATION
@@ -479,14 +461,24 @@ class AgriculturalAdvisoryApp:
             Agent's response
         """
         try:
-            # Invoke the agent with chat history
-            response = self.agent.invoke({
-                "input": user_input,
-                "chat_history": self.chat_history
-            })
+            # Invoke the agent with the input
+            # The new API returns a dict with 'messages' key
+            response = self.agent.invoke({"messages": [{"role": "user", "content": user_input}]})
             
-            # Extract the output
-            agent_response = response.get("output", "I apologize, I couldn't process that request.")
+            # Extract the output from the response
+            if isinstance(response, dict) and "messages" in response:
+                # Get the last message from the agent
+                messages = response["messages"]
+                if messages:
+                    last_message = messages[-1]
+                    if isinstance(last_message, dict):
+                        agent_response = last_message.get("content", "I apologize, I couldn't process that request.")
+                    else:
+                        agent_response = str(last_message.content) if hasattr(last_message, 'content') else str(last_message)
+                else:
+                    agent_response = "I apologize, I couldn't generate a response."
+            else:
+                agent_response = str(response)
             
             # Update chat history
             self.chat_history.append(HumanMessage(content=user_input))
@@ -501,6 +493,8 @@ class AgriculturalAdvisoryApp:
         except Exception as e:
             error_msg = f"I encountered an error processing your request: {str(e)}"
             print(f"\n✗ Error: {e}")
+            import traceback
+            traceback.print_exc()
             return error_msg
     
     def run_voice_mode(self):
