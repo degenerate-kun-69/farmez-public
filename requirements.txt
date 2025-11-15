@@ -1,0 +1,25 @@
+# LangChain Core and Community packages
+langchain>=0.1.0
+langchain-core>=0.1.0
+langchain-community>=0.0.20
+
+# Ollama integration
+ollama>=0.1.0
+
+# Speech Recognition libraries
+SpeechRecognition>=3.10.0
+pyttsx3>=2.90
+
+# Audio processing dependencies
+pyaudio>=0.2.13
+pocketsphinx>=5.0.0  # For offline speech recognition
+
+# Additional audio libraries for better compatibility
+portaudio19-dev  # System dependency (install via apt)
+
+# Optional: Better audio quality
+sounddevice>=0.4.6
+scipy>=1.11.0
+
+# Utility libraries
+python-dotenv>=1.0.0
