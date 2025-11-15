@@ -1,0 +1,15 @@
+.env/
+.env
+.venv
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+build/
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.vscode/
