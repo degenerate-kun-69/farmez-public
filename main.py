@@ -27,7 +27,7 @@ import speech_recognition as sr
 import pyttsx3
 
 # LangChain V1.0 imports
-from langchain_community.llms import Ollama
+from langchain_openai import ChatOpenAI
 from langchain.agents import create_agent
 from langchain_core.tools import Tool
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
@@ -355,14 +355,14 @@ def create_agricultural_agent():
         Configured agent graph
     """
     
-    # Initialize Ollama LLM
-    llm = Ollama(
-        base_url=OLLAMA_BASE_URL,
+    # Initialize ChatOpenAI pointing to Ollama server
+    # Ollama provides OpenAI-compatible API
+    llm = ChatOpenAI(
+        base_url=f"{OLLAMA_BASE_URL}/v1",  # Ollama's OpenAI-compatible endpoint
+        api_key="ollama",  # Ollama doesn't need a real key, but API requires something
         model=MODEL_NAME,
         temperature=0.7,  # Balanced creativity and consistency
-        num_ctx=4096,  # Context window size
-        num_gpu=1,  # Use AMD GPU via ROCm
-        verbose=False
+        max_tokens=4096,  # Context window size
     )
     
     # Create system prompt optimized for agricultural advisory
