@@ -525,6 +525,31 @@ async function startRecording() {
         return;
     }
     
+    // Check if we're on a secure context
+    if (!window.isSecureContext) {
+        const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+        if (!isLocalhost) {
+            alert('Microphone access requires HTTPS when accessing from network.\n\n' +
+                  'Please:\n' +
+                  '1. Stop the Flask server (Ctrl+C)\n' +
+                  '2. Run: ./generate_cert.sh\n' +
+                  '3. Restart: python app.py\n' +
+                  '4. Access via https:// instead of http://\n' +
+                  '5. Accept the security warning in your browser');
+            return;
+        }
+    }
+    
+    // Check if getUserMedia is available
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert('Microphone access is not available.\n\n' +
+              'This might be because:\n' +
+              '- You\'re using HTTP on a network connection (use HTTPS)\n' +
+              '- Your browser doesn\'t support audio recording\n' +
+              '- Microphone permissions are blocked');
+        return;
+    }
+    
     try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         mediaRecorder = new MediaRecorder(stream);
@@ -632,7 +657,15 @@ async function startRecording() {
         }, 10000);
         
     } catch (err) {
-        alert('Microphone permission denied or not available: ' + err.message);
+        const errorMsg = err.name === 'NotAllowedError' 
+            ? 'Microphone permission denied. Please allow microphone access in your browser settings.'
+            : err.name === 'NotFoundError'
+            ? 'No microphone found. Please connect a microphone and try again.'
+            : err.name === 'NotReadableError'
+            ? 'Microphone is already in use by another application.'
+            : 'Microphone error: ' + err.message;
+        
+        alert(errorMsg);
         isRecording = false;
         updateAudioButton(false);
         console.error('Microphone error:', err);

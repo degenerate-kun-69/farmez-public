@@ -471,6 +471,23 @@ def internal_error(error):
 # ============================================================================
 
 if __name__ == '__main__':
+    import os
+    import socket
+    
+    # Check if SSL certificates exist
+    cert_path = 'certs/cert.pem'
+    key_path = 'certs/key.pem'
+    use_https = os.path.exists(cert_path) and os.path.exists(key_path)
+    
+    # Get local IP address
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        local_ip = s.getsockname()[0]
+        s.close()
+    except:
+        local_ip = "unable to detect"
+    
     print("=" * 60)
     print("Agricultural Advisory Flask Application")
     print("=" * 60)
@@ -480,8 +497,22 @@ if __name__ == '__main__':
     print(f"Agent: {'Initialized' if agent else 'Not initialized'}")
     print("=" * 60)
     print("\nStarting Flask server...")
-    print("Access the application at: http://localhost:5000")
-    print("API Documentation:")
+    
+    if use_https:
+        protocol = "https"
+        print("✓ SSL certificates found - Running in HTTPS mode")
+        print("⚠️  Your browser will show a security warning (self-signed certificate)")
+        print("   Click 'Advanced' → 'Proceed to localhost (unsafe)' to continue")
+    else:
+        protocol = "http"
+        print("⚠️  Running in HTTP mode (SSL certificates not found)")
+        print("⚠️  Microphone access will only work on localhost, not on LAN")
+        print("   Run './generate_cert.sh' to enable HTTPS for LAN access")
+    
+    print(f"\nAccess the application at:")
+    print(f"  - Local:   {protocol}://localhost:5000")
+    print(f"  - Network: {protocol}://{local_ip}:5000")
+    print("\nAPI Documentation:")
     print("  - GET  /api/health           - Health check")
     print("  - GET  /api/sensor           - Current sensor readings")
     print("  - POST /api/chat             - Chat with agent")
@@ -491,10 +522,19 @@ if __name__ == '__main__':
     print("  - GET  /api/fertilizers      - Available fertilizers")
     print("=" * 60)
     
-    # Run Flask app
-    app.run(
-        host='0.0.0.0',
-        port=5000,
-        debug=True,
-        threaded=True
-    )
+    # Run Flask app with or without SSL
+    if use_https:
+        app.run(
+            host='0.0.0.0',
+            port=5000,
+            debug=True,
+            threaded=True,
+            ssl_context=(cert_path, key_path)
+        )
+    else:
+        app.run(
+            host='0.0.0.0',
+            port=5000,
+            debug=True,
+            threaded=True
+        )
