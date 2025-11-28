@@ -33,79 +33,24 @@ from langchain_core.tools import Tool
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
+# Import our custom dataloader module
+from dataloader import (
+    FertilizerDataset, 
+    Sensor,
+    load_npk_composition,
+    get_weather_info_from_sensor,
+    get_fertilizer_recommendation_from_data
+)
+
 # ============================================================================
 # CONFIGURATION
 # ============================================================================
 
 OLLAMA_BASE_URL = "http://127.0.0.1:11434"
 MODEL_NAME = "gpt-oss:20b"  # Local Ollama model
-DATASET_PATH = "x"  # Path to fertilizer dataset
+DATASET_PATH = "data/fertilizer_dataset.csv"  # Path to fertilizer dataset
+NPK_DATA_PATH = "data/fertilizer_npk_values.json"  # Path to NPK composition data
 UPDATE_INTERVAL = 900  # 15 minutes in seconds
-
-# ============================================================================
-# DATASET MANAGEMENT
-# ============================================================================
-
-class FertilizerDataset:
-    """
-    Manages the fertilizer optimization dataset.
-    Loads and provides access to weather data, fertilizer recommendations,
-    application timing, and environmental impact data.
-    """
-    
-    def __init__(self, dataset_path: str):
-        self.dataset_path = dataset_path
-        self.data = {}
-        self.last_update = None
-        self.load_dataset()
-    
-    def load_dataset(self):
-        """Load or reload the dataset from file."""
-        try:
-            # In production, this would load from actual dataset file
-            # For now, we'll use a mock structure
-            self.data = {
-                "last_updated": datetime.now().isoformat(),
-                "weather": {
-                    "temperature": 28.5,
-                    "humidity": 65,
-                    "rainfall": 10.2,
-                    "soil_moisture": 45
-                },
-                "recommendations": {
-                    "nitrogen": {"amount": 120, "unit": "kg/hectare"},
-                    "phosphorus": {"amount": 60, "unit": "kg/hectare"},
-                    "potassium": {"amount": 40, "unit": "kg/hectare"}
-                },
-                "timing": {
-                    "next_application": "2 days",
-                    "optimal_time": "early morning"
-                },
-                "crop_stage": "vegetative growth"
-            }
-            self.last_update = time.time()
-            print(f"✓ Dataset loaded successfully at {self.data['last_updated']}")
-        except Exception as e:
-            print(f"✗ Error loading dataset: {e}")
-            self.data = {}
-    
-    def get_weather_data(self) -> Dict[str, Any]:
-        """Get current weather information."""
-        return self.data.get("weather", {})
-    
-    def get_fertilizer_recommendations(self) -> Dict[str, Any]:
-        """Get fertilizer recommendations based on current conditions."""
-        return self.data.get("recommendations", {})
-    
-    def get_application_timing(self) -> Dict[str, Any]:
-        """Get optimal timing for fertilizer application."""
-        return self.data.get("timing", {})
-    
-    def should_update(self) -> bool:
-        """Check if dataset needs updating (every 15 minutes)."""
-        if self.last_update is None:
-            return True
-        return (time.time() - self.last_update) > UPDATE_INTERVAL
 
 # ============================================================================
 # SPEECH PROCESSING
@@ -128,10 +73,10 @@ class SpeechProcessor:
         self.tts_engine.setProperty('volume', 0.9)  # Volume (0.0 to 1.0)
         
         # Adjust for ambient noise
-        print("🎤 Calibrating microphone for ambient noise...")
+        print("Calibrating microphone for ambient noise...")
         with self.microphone as source:
             self.recognizer.adjust_for_ambient_noise(source, duration=1)
-        print("✓ Microphone ready")
+        print("Microphone ready")
     
     def listen_and_transcribe(self, language: str = "en-IN") -> Optional[str]:
         """
@@ -143,38 +88,38 @@ class SpeechProcessor:
         Returns:
             Transcribed text or None if recognition failed
         """
-        print("\n🎤 Listening... (speak now)")
+        print("\nListening... (speak now)")
         
         try:
             with self.microphone as source:
                 # Listen to audio with timeout
                 audio = self.recognizer.listen(source, timeout=10, phrase_time_limit=15)
             
-            print("🔄 Processing speech...")
+            print("Processing speech...")
             
             # Try Google Speech Recognition (works offline with cache)
             try:
                 text = self.recognizer.recognize_google(audio, language=language)
-                print(f"✓ Recognized: {text}")
+                print(f"Recognized: {text}")
                 return text
             except sr.UnknownValueError:
-                print("✗ Could not understand audio")
+                print("Could not understand audio")
                 return None
             except sr.RequestError as e:
                 # Fallback to Sphinx for offline recognition
                 try:
                     text = self.recognizer.recognize_sphinx(audio)
-                    print(f"✓ Recognized (offline): {text}")
+                    print(f"Recognized (offline): {text}")
                     return text
                 except:
-                    print(f"✗ Recognition error: {e}")
+                    print(f"Recognition error: {e}")
                     return None
                     
         except sr.WaitTimeoutError:
-            print("✗ Listening timed out")
+            print("Listening timed out")
             return None
         except Exception as e:
-            print(f"✗ Error during speech recognition: {e}")
+            print(f"Error during speech recognition: {e}")
             return None
     
     def speak(self, text: str):
@@ -184,24 +129,26 @@ class SpeechProcessor:
         Args:
             text: Text to convert to speech
         """
-        print(f"\n🔊 Speaking: {text}")
+        print(f"\nSpeaking: {text}")
         try:
             self.tts_engine.say(text)
             self.tts_engine.runAndWait()
         except Exception as e:
-            print(f"✗ Error during text-to-speech: {e}")
+            print(f"Error during text-to-speech: {e}")
 
 # ============================================================================
 # LANGCHAIN TOOLS
 # ============================================================================
 
-# Global dataset instance
-dataset = FertilizerDataset(DATASET_PATH)
+# Global dataset and sensor instances
+dataset = FertilizerDataset(DATASET_PATH, UPDATE_INTERVAL)
+sensor = Sensor(dataset)
+npk_data = load_npk_composition(NPK_DATA_PATH)
 
 def get_weather_info(query: str = "") -> str:
     """
-    Get current weather information relevant to farming.
-    This includes temperature, humidity, rainfall, and soil moisture.
+    Get current weather information from sensors.
+    This includes temperature, humidity, and soil moisture from real-time sensors.
     
     Args:
         query: Optional specific query about weather
@@ -209,57 +156,34 @@ def get_weather_info(query: str = "") -> str:
     Returns:
         Weather information as formatted string
     """
-    if dataset.should_update():
-        dataset.load_dataset()
-    
-    weather = dataset.get_weather_data()
-    
-    return f"""Current Weather Conditions:
-- Temperature: {weather.get('temperature', 'N/A')}°C
-- Humidity: {weather.get('humidity', 'N/A')}%
-- Recent Rainfall: {weather.get('rainfall', 'N/A')} mm
-- Soil Moisture: {weather.get('soil_moisture', 'N/A')}%
-"""
+    return get_weather_info_from_sensor(sensor)
 
-def get_fertilizer_recommendation(crop_type: str = "general") -> str:
+def get_fertilizer_recommendation(crop_type: str = "") -> str:
     """
-    Get fertilizer recommendations based on current conditions.
-    Returns optimal amounts of nitrogen, phosphorus, and potassium.
+    Get fertilizer recommendations based on current sensor readings.
+    Returns optimal fertilizer type and NPK amounts based on real conditions.
     
     Args:
-        crop_type: Type of crop (optional, defaults to general recommendation)
+        crop_type: Type of crop (optional, uses sensor reading if not specified)
     
     Returns:
         Fertilizer recommendations as formatted string
     """
-    if dataset.should_update():
-        dataset.load_dataset()
+    # If crop type is specified, update sensor reading
+    if crop_type:
+        reading = sensor.get_reading()
+        # We'll still use the sensor reading but can mention the query
+        result = get_fertilizer_recommendation_from_data(sensor, dataset, npk_data)
+        if crop_type.lower() not in result.lower():
+            result = f"Note: Query was for '{crop_type}', but showing recommendation based on current conditions.\n\n" + result
+        return result
     
-    recommendations = dataset.get_fertilizer_recommendations()
-    timing = dataset.get_application_timing()
-    
-    nitrogen = recommendations.get('nitrogen', {})
-    phosphorus = recommendations.get('phosphorus', {})
-    potassium = recommendations.get('potassium', {})
-    
-    return f"""Fertilizer Recommendations for {crop_type.title()}:
-
-Nutrient Requirements:
-- Nitrogen (N): {nitrogen.get('amount', 'N/A')} {nitrogen.get('unit', '')}
-- Phosphorus (P): {phosphorus.get('amount', 'N/A')} {phosphorus.get('unit', '')}
-- Potassium (K): {potassium.get('amount', 'N/A')} {potassium.get('unit', '')}
-
-Application Timing:
-- Next Application: {timing.get('next_application', 'N/A')}
-- Best Time: {timing.get('optimal_time', 'N/A')}
-- Current Crop Stage: {dataset.data.get('crop_stage', 'N/A')}
-
-Note: These recommendations are optimized for maximum yield while minimizing environmental impact.
-"""
+    return get_fertilizer_recommendation_from_data(sensor, dataset, npk_data)
 
 def get_application_schedule(days_ahead: int = 7) -> str:
     """
     Get fertilizer application schedule for the upcoming days.
+    Provides timing recommendations based on current conditions.
     
     Args:
         days_ahead: Number of days to look ahead (default 7)
@@ -267,23 +191,39 @@ def get_application_schedule(days_ahead: int = 7) -> str:
     Returns:
         Application schedule as formatted string
     """
-    if dataset.should_update():
-        dataset.load_dataset()
-    
-    timing = dataset.get_application_timing()
+    reading = sensor.get_reading()
     
     return f"""Fertilizer Application Schedule (Next {days_ahead} Days):
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-Upcoming Application:
-- Scheduled In: {timing.get('next_application', 'N/A')}
-- Recommended Time: {timing.get('optimal_time', 'Early morning (6-8 AM)')}
-- Weather Consideration: Check forecast before application
+📅 CURRENT CONDITIONS:
+• Crop: {reading['crop_type']}
+• Temperature: {reading['temperature']:.1f}°C
+• Humidity: {reading['humidity']:.1f}%
+• Soil Moisture: {reading['moisture']:.1f}%
 
-Important Reminders:
-1. Avoid application before heavy rain
-2. Ensure adequate soil moisture
-3. Apply in cool hours to minimize volatilization
-4. Maintain proper equipment calibration
+⏰ OPTIMAL APPLICATION TIME:
+• Best Time: Early morning (6-8 AM) or Late evening (4-6 PM)
+• Avoid midday application (high temperature, high evaporation)
+• Check weather forecast before application
+
+📋 RECOMMENDED SCHEDULE:
+1. Day 1-2: Basal application (if not already done)
+2. Day 7-10: First top dressing (vegetative stage)
+3. Day 21-25: Second top dressing (reproductive stage)
+4. Day 35-40: Final application (grain filling/fruiting)
+
+⚠️  IMPORTANT REMINDERS:
+✓ Avoid application before heavy rain (check forecast)
+✓ Ensure soil moisture level is 40-60% for best absorption
+✓ Apply in cool hours to minimize nutrient volatilization
+✓ Maintain 10m buffer zone from water bodies
+✓ Calibrate equipment before each application
+
+🌦️  WEATHER CONSIDERATIONS:
+• Current moisture ({reading['moisture']:.1f}%) is {'ADEQUATE' if reading['moisture'] > 35 else 'LOW'}
+• Current temperature ({reading['temperature']:.1f}°C) is {'SUITABLE' if 20 < reading['temperature'] < 32 else 'EXTREME'}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
 
 def get_environmental_impact_info(query: str = "") -> str:
@@ -320,26 +260,31 @@ tools = [
     Tool(
         name="GetWeatherInfo",
         func=get_weather_info,
-        description="""Use this tool to get current weather information including temperature, 
-        humidity, rainfall, and soil moisture. This is essential for fertilizer recommendations."""
+        description="""Use this tool to get REAL-TIME weather and environmental information from field sensors.
+        Returns: current temperature, humidity, soil moisture, soil type, and crop type.
+        This data is updated every minute from actual sensor readings."""
     ),
     Tool(
         name="GetFertilizerRecommendation",
         func=get_fertilizer_recommendation,
-        description="""Use this tool to get specific fertilizer recommendations including 
-        nitrogen, phosphorus, and potassium amounts. You can specify crop type as input."""
+        description="""Use this tool to get specific fertilizer recommendations based on CURRENT SENSOR READINGS.
+        Returns: optimal fertilizer name (e.g., Urea, DAP, 14-35-14), NPK amounts, application rates,
+        and detailed NPK composition. Recommendations are matched from 8000+ historical records.
+        Optionally specify crop type as input."""
     ),
     Tool(
         name="GetApplicationSchedule",
         func=get_application_schedule,
-        description="""Use this tool to get the fertilizer application schedule and timing 
-        recommendations for upcoming days."""
+        description="""Use this tool to get fertilizer application schedule and timing recommendations.
+        Returns: optimal application times (time of day), schedule for next 7-40 days,
+        weather-based precautions, and current condition assessment."""
     ),
     Tool(
         name="GetEnvironmentalImpactInfo",
         func=get_environmental_impact_info,
-        description="""Use this tool to get information about environmental impact of 
-        fertilizers and sustainable farming practices."""
+        description="""Use this tool to get information about environmental impact of fertilizers
+        and sustainable farming practices. Includes buffer zone requirements, runoff prevention,
+        and eco-friendly application methods."""
     )
 ]
 
@@ -514,18 +459,18 @@ class AgriculturalAdvisoryApp:
                 user_speech = self.speech_processor.listen_and_transcribe(self.language)
                 
                 if user_speech is None:
-                    print("❓ I couldn't hear you clearly. Please try again.")
+                    print("I couldn't hear you clearly. Please try again.")
                     continue
                 
                 # Check for exit commands
                 if user_speech.lower() in ['exit', 'quit', 'stop', 'bye', 'goodbye']:
                     farewell = "Thank you for using Agricultural Advisory System. Happy farming!"
-                    print(f"\n👋 {farewell}")
+                    print(f"\n {farewell}")
                     self.speech_processor.speak(farewell)
                     break
                 
                 # Process query through agent
-                print(f"\n🤔 Processing: {user_speech}")
+                print(f"\nProcessing: {user_speech}")
                 agent_response = self.process_query(user_speech)
                 
                 # Speak the response

@@ -1,0 +1,114 @@
+{
+  "Urea": {
+    "description": "High nitrogen fertilizer, most commonly used for top dressing",
+    "nitrogen_percent": 46.0,
+    "phosphorous_percent": 0.0,
+    "potassium_percent": 0.0,
+    "chemical_formula": "CO(NH2)2",
+    "best_for": ["Wheat", "Rice", "Maize", "Sugarcane"],
+    "application_timing": "Split application - before sowing and during vegetative growth",
+    "precautions": [
+      "Apply in split doses to minimize nitrogen loss",
+      "Avoid application before heavy rain",
+      "Do not mix with alkaline fertilizers",
+      "Store in cool, dry place away from moisture"
+    ],
+    "environmental_notes": "Prone to volatilization. Apply with soil incorporation or during cool hours."
+  },
+  "DAP": {
+    "description": "Di-Ammonium Phosphate - High phosphorous content, excellent for root development",
+    "nitrogen_percent": 18.0,
+    "phosphorous_percent": 46.0,
+    "potassium_percent": 0.0,
+    "chemical_formula": "(NH4)2HPO4",
+    "best_for": ["All crops", "Particularly good for flowering and fruit formation"],
+    "application_timing": "Basal application before sowing or planting",
+    "precautions": [
+      "Apply at the time of sowing for best results",
+      "Suitable for neutral to alkaline soils",
+      "Avoid direct seed contact",
+      "Mix well with soil"
+    ],
+    "environmental_notes": "Less prone to leaching compared to urea. Good for phosphorous-deficient soils."
+  },
+  "14-35-14": {
+    "description": "Complex NPK fertilizer with high phosphorous for flowering and fruiting stages",
+    "nitrogen_percent": 14.0,
+    "phosphorous_percent": 35.0,
+    "potassium_percent": 14.0,
+    "chemical_formula": "Complex mixture",
+    "best_for": ["Cotton", "Fruits", "Vegetables", "Oil seeds"],
+    "application_timing": "During flowering and early fruiting stage",
+    "precautions": [
+      "Apply during critical growth stages",
+      "Split application recommended",
+      "Ensure adequate soil moisture",
+      "Avoid over-application to prevent nutrient imbalance"
+    ],
+    "environmental_notes": "Balanced formulation reduces environmental impact. Use precision application methods."
+  },
+  "28-28": {
+    "description": "Balanced NP fertilizer with equal nitrogen and phosphorous, zero potassium",
+    "nitrogen_percent": 28.0,
+    "phosphorous_percent": 28.0,
+    "potassium_percent": 0.0,
+    "chemical_formula": "Complex mixture",
+    "best_for": ["Wheat", "Barley", "Pulses", "Oil seeds"],
+    "application_timing": "Basal application or early growth stage",
+    "precautions": [
+      "Supplement with potassium if soil is deficient",
+      "Good for initial crop establishment",
+      "Apply at sowing time",
+      "Monitor crop response for potassium deficiency signs"
+    ],
+    "environmental_notes": "Moderate environmental impact. Consider soil test before application."
+  },
+  "17-17-17": {
+    "description": "Balanced NPK fertilizer - equal proportions of all three major nutrients",
+    "nitrogen_percent": 17.0,
+    "phosphorous_percent": 17.0,
+    "potassium_percent": 17.0,
+    "chemical_formula": "Complex mixture",
+    "best_for": ["All crops", "General purpose fertilizer", "Home gardens"],
+    "application_timing": "Can be applied at any growth stage as maintenance fertilizer",
+    "precautions": [
+      "Ideal for balanced nutrition",
+      "Suitable for most soil types",
+      "Apply based on crop requirements",
+      "Can be used for top dressing or basal application"
+    ],
+    "environmental_notes": "Well-balanced formulation minimizes nutrient runoff. Environmentally safer choice."
+  },
+  "20-20": {
+    "description": "Balanced NP fertilizer without potassium, suitable for potassium-rich soils",
+    "nitrogen_percent": 20.0,
+    "phosphorous_percent": 20.0,
+    "potassium_percent": 0.0,
+    "chemical_formula": "Complex mixture",
+    "best_for": ["Crops in potassium-rich soils", "Cotton", "Pulses"],
+    "application_timing": "Basal application or split application during early growth",
+    "precautions": [
+      "Use only if soil potassium is adequate",
+      "Conduct soil test before application",
+      "May require additional potassium in deficient soils",
+      "Good for black cotton soils naturally rich in potassium"
+    ],
+    "environmental_notes": "Avoid in potassium-deficient soils. Check soil test reports."
+  },
+  "10-26-26": {
+    "description": "Low nitrogen, high PK fertilizer ideal for fruiting and maturity stages",
+    "nitrogen_percent": 10.0,
+    "phosphorous_percent": 26.0,
+    "potassium_percent": 26.0,
+    "chemical_formula": "Complex mixture",
+    "best_for": ["Fruits", "Vegetables", "Flowering plants", "Late-stage crops"],
+    "application_timing": "Flowering, fruiting, and maturity stages",
+    "precautions": [
+      "Not suitable for early vegetative growth",
+      "Apply during reproductive stages",
+      "Enhances fruit quality and yield",
+      "Supplement with nitrogen if plants show deficiency"
+    ],
+    "environmental_notes": "High PK helps in fruit development. Use during late crop stages to avoid nitrogen excess."
+  }
+}
