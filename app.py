@@ -263,6 +263,16 @@ def send_static(path):
     """Serve static files (CSS, JS, images)."""
     return send_from_directory('Static', path)
 
+@app.route('/Static/<path:path>')
+def send_static_capital(path):
+    """Serve Static folder files (case-sensitive)."""
+    return send_from_directory('Static', path)
+
+@app.route('/JS/<path:path>')
+def send_js(path):
+    """Serve JavaScript files."""
+    return send_from_directory('JS', path)
+
 # ============================================================================
 # ROUTES - API ENDPOINTS
 # ============================================================================
