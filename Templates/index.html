@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Chat App</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="sidebar">
+        <button class="new-chat" onclick="newChat()">+ New Chat</button>
+        <h2>Chat History</h2>
+        <ul class="chat-history" id="chat-history"></ul>
+    </div>
+    <div class="main">
+        <div class="chat-area" id="chat-area"></div>
+        <div class="input-area">
+            <input type="text" id="prompt" placeholder="Type your message..." onkeypress="handleKeyPress(event)">
+            <button id="audio-btn" onclick="startRecording()">🎤</button>
+            <button id="send-btn" onclick="sendMessage()">Send</button>
+            <audio id="audio-preview" controls autoplay style="display: none;"></audio>
+        </div>
+    </div>
+    <script src="script.js"></script>
+</body>
+</html>
