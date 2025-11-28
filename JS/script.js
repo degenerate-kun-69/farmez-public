@@ -1,45 +1,98 @@
-const ws = new WebSocket('ws://localhost:8765');
+// Flask API endpoint (change to your server URL if different)
+const API_URL = 'http://localhost:5000';
 let currentChatId = null;
 let chats = JSON.parse(localStorage.getItem('chats')) || {};
 let currentMessages = [];
 let mediaRecorder;
 let audioChunks = [];
 let isRecording = false;
+let sessionId = generateSessionId();
 
-ws.onmessage = function(event) {
-    const data = JSON.parse(event.data);
-    if (data.type === 'response') {
-        addMessage('ai', data.content);
-        saveCurrentChat();
-    } else if (data.type === 'transcription') {
-        // Add transcribed text as a user message in the chat
-        addMessage('user', data.content);
-        // Autoplay the audio
-        document.getElementById('audio-preview').play();
-        // Then send to AI for response
-        ws.send(JSON.stringify({ type: 'text', content: data.content }));
-    } else if (data.type === 'error') {
-        addMessage('ai', 'Error: ' + data.content);
-    }
-};
+// Generate unique session ID
+function generateSessionId() {
+    return 'session_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+}
 
 function addMessage(sender, content) {
     const chatArea = document.getElementById('chat-area');
     const messageDiv = document.createElement('div');
     messageDiv.className = `message ${sender}`;
-    messageDiv.textContent = content;
+    
+    // Support markdown-style formatting for AI responses
+    if (sender === 'ai') {
+        messageDiv.innerHTML = formatMessage(content);
+    } else {
+        messageDiv.textContent = content;
+    }
+    
     chatArea.appendChild(messageDiv);
     chatArea.scrollTop = chatArea.scrollHeight;
     currentMessages.push({ sender, content });
 }
 
-function sendMessage() {
+function formatMessage(text) {
+    // Simple formatting: convert newlines to <br> and preserve structure
+    return text
+        .replace(/\n/g, '<br>')
+        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*(.*?)\*/g, '<em>$1</em>');
+}
+
+async function sendMessage() {
     const prompt = document.getElementById('prompt').value;
     if (prompt.trim()) {
         addMessage('user', prompt);
-        ws.send(JSON.stringify({ type: 'text', content: prompt }));
         document.getElementById('prompt').value = '';
-        saveCurrentChat();
+        
+        // Show loading indicator
+        const loadingId = addLoadingMessage();
+        
+        try {
+            const response = await fetch(`${API_URL}/api/chat`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    message: prompt,
+                    session_id: sessionId
+                })
+            });
+            
+            const data = await response.json();
+            
+            // Remove loading indicator
+            removeLoadingMessage(loadingId);
+            
+            if (data.success) {
+                addMessage('ai', data.response);
+                saveCurrentChat();
+            } else {
+                addMessage('ai', 'Error: ' + (data.error || 'Unknown error occurred'));
+            }
+        } catch (error) {
+            removeLoadingMessage(loadingId);
+            addMessage('ai', 'Error: Unable to connect to server. Please ensure Flask app is running on port 5000.');
+            console.error('Error:', error);
+        }
+    }
+}
+
+function addLoadingMessage() {
+    const chatArea = document.getElementById('chat-area');
+    const loadingDiv = document.createElement('div');
+    loadingDiv.className = 'message ai loading';
+    loadingDiv.id = 'loading-message';
+    loadingDiv.innerHTML = '<span class="loading-dots">Thinking<span>.</span><span>.</span><span>.</span></span>';
+    chatArea.appendChild(loadingDiv);
+    chatArea.scrollTop = chatArea.scrollHeight;
+    return 'loading-message';
+}
+
+function removeLoadingMessage(id) {
+    const loadingMsg = document.getElementById(id);
+    if (loadingMsg) {
+        loadingMsg.remove();
     }
 }
 
@@ -49,35 +102,48 @@ function handleKeyPress(event) {
 
 async function startRecording() {
     if (isRecording) return; // Prevent multiple recordings
+    
+    // Audio recording not implemented in Flask version yet
+    // This would require a separate endpoint for audio processing
+    alert('Audio recording will be available in future updates. Please type your message for now.');
+    
+    /* TODO: Implement audio recording with Flask
     try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         mediaRecorder = new MediaRecorder(stream);
         audioChunks = [];
         isRecording = true;
-        updateAudioButton(true); // Change icon to recording state
+        updateAudioButton(true);
 
         mediaRecorder.ondataavailable = event => audioChunks.push(event.data);
         mediaRecorder.onstop = async () => {
             isRecording = false;
-            updateAudioButton(false); // Revert icon
+            updateAudioButton(false);
             const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
-            const audioUrl = URL.createObjectURL(audioBlob);
-            document.getElementById('audio-preview').src = audioUrl;
-            // Send audio to backend for transcription
-            const reader = new FileReader();
-            reader.onload = () => {
-                const base64Audio = reader.result.split(',')[1];
-                ws.send(JSON.stringify({ type: 'audio', content: base64Audio }));
-            };
-            reader.readAsDataURL(audioBlob);
+            
+            // Send to Flask endpoint /api/transcribe
+            const formData = new FormData();
+            formData.append('audio', audioBlob);
+            
+            const response = await fetch(`${API_URL}/api/transcribe`, {
+                method: 'POST',
+                body: formData
+            });
+            
+            const data = await response.json();
+            if (data.success) {
+                document.getElementById('prompt').value = data.text;
+                sendMessage();
+            }
         };
         mediaRecorder.start();
-        setTimeout(() => mediaRecorder.stop(), 5000); // Record for 5 seconds
+        setTimeout(() => mediaRecorder.stop(), 5000);
     } catch (err) {
-        alert('Microphone permission denied or error: ' + err.message);
+        alert('Microphone permission denied: ' + err.message);
         isRecording = false;
         updateAudioButton(false);
     }
+    */
 }
 
 function updateAudioButton(recording) {

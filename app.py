@@ -76,11 +76,80 @@ conversation_history = {}
 
 def get_weather_info(query: str = "") -> str:
     """Get current weather information from sensors."""
-    return get_weather_info_from_sensor(sensor)
+    reading = sensor.get_reading()
+    return f"""CURRENT SENSOR READINGS FROM FIELD:
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+📊 Real-Time Environmental Data (Last updated: {reading['timestamp']})
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+🌡️  Temperature: {reading['temperature']:.1f}°C
+💧 Air Humidity: {reading['humidity']:.1f}%
+🌊 Soil Moisture: {reading['moisture']:.1f}%
+🏜️  Soil Type: {reading['soil_type']}
+🌾 Current Crop: {reading['crop_type']}
+📡 Sensor Status: {reading['sensor_status'].upper()}
+🔋 Battery Level: {reading['battery_level']}%
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+⚡ Data Source: IoT Field Sensors (Updated every 60 seconds)
+🌍 Weather Forecast: Based on local meteorological data
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Note: These are LIVE readings from your field sensors."""
 
 def get_fertilizer_recommendation(crop_type: str = "") -> str:
     """Get fertilizer recommendations based on current sensor readings."""
-    return get_fertilizer_recommendation_from_data(sensor, dataset, npk_data)
+    reading = sensor.get_reading()
+    recommendation = dataset.get_recommendation(
+        reading['temperature'], reading['humidity'],
+        reading['moisture'], reading['soil_type'], reading['crop_type']
+    )
+    
+    if not recommendation:
+        return "Unable to generate recommendation with current sensor data."
+    
+    # Get NPK composition
+    fert_name = recommendation['fertilizer_name']
+    npk_info = ""
+    if fert_name in npk_data:
+        composition = npk_data[fert_name]
+        npk_info = f"""
+📋 Fertilizer Composition Details:
+• Nitrogen (N): {composition['nitrogen_percent']:.1f}%
+• Phosphorous (P₂O₅): {composition['phosphorous_percent']:.1f}%
+• Potassium (K₂O): {composition['potassium_percent']:.1f}%
+• Description: {composition.get('description', 'N/A')}
+"""
+    
+    return f"""FERTILIZER RECOMMENDATION BASED ON CURRENT CONDITIONS:
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📍 FIELD CONDITIONS (from sensors):
+• Temperature: {reading['temperature']:.1f}°C
+• Humidity: {reading['humidity']:.1f}%
+• Soil Moisture: {reading['moisture']:.1f}%
+• Soil Type: {reading['soil_type']}
+• Crop: {reading['crop_type']}
+
+✅ RECOMMENDED FERTILIZER: {recommendation['fertilizer_name']}
+
+📊 Application Rates (per hectare):
+• Nitrogen (N): {recommendation['nitrogen']:.0f} kg/ha
+• Phosphorous (P): {recommendation['phosphorous']:.0f} kg/ha
+• Potassium (K): {recommendation['potassium']:.0f} kg/ha
+{npk_info}
+🎯 Match Quality: {recommendation['match_quality'].upper()}
+📈 Based on: {len(dataset.df)} historical records analysis
+
+⚠️  WEATHER-BASED PRECAUTIONS:
+{'• Soil moisture is LOW - consider irrigation before application' if reading['moisture'] < 35 else '• Soil moisture is ADEQUATE for application'}
+{'• Temperature is HIGH - apply in early morning or evening' if reading['temperature'] > 32 else '• Temperature is SUITABLE for application'}
+{'• Humidity is HIGH - monitor for fungal issues' if reading['humidity'] > 70 else '• Humidity is within normal range'}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Data Sources: Real-time field sensors + Historical weather patterns + Agronomic database
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
 
 def get_application_schedule(days_ahead: int = 7) -> str:
     """Get fertilizer application schedule."""
@@ -137,14 +206,32 @@ Your Role:
 
 Dataset: Real-time sensor data updated every minute, 8000+ historical records.
 
-When answering:
-1. ALWAYS use tools to get current sensor data before making recommendations
-2. Explain reasoning behind advice
-3. Provide practical, implementable solutions
-4. Warn about risks (rain, over-fertilization)
-5. Be concise but comprehensive
+CRITICAL INSTRUCTIONS:
+1. ALWAYS start your response by saying: "Based on your current sensor data and weather conditions..."
+2. ALWAYS use the GetWeatherInfo tool FIRST to get current sensor readings
+3. ALWAYS use the GetFertilizerRecommendation tool to get specific fertilizer advice
+4. Reference the SPECIFIC sensor values in your response (e.g., "With temperature at 28°C...")
+5. Mention that recommendations are based on "real-time field sensors" and "weather forecasts"
 
-Remember: Your advice impacts farmers' livelihoods and the environment."""
+Response Format (FOLLOW THIS):
+"Based on your current sensor data and weather conditions, I can see that [mention specific readings from tools]. 
+
+For your [crop type] in [soil type], I recommend [specific fertilizer from tool].
+
+Here's why: [explain based on actual sensor data]
+
+Application advice: [timing and method]"
+
+When answering:
+1. ALWAYS call GetWeatherInfo first
+2. ALWAYS call GetFertilizerRecommendation second
+3. Reference the actual data from tools in your response
+4. Explain reasoning based on sensor readings
+5. Provide practical, implementable solutions
+6. Warn about risks (rain, over-fertilization)
+7. Be concise but comprehensive
+
+Remember: Your advice impacts farmers' livelihoods and the environment. Always base recommendations on the CURRENT sensor data and tools."""
     
     agent = create_agent(model=llm, tools=tools, system_prompt=system_prompt)
     return agent
@@ -165,6 +252,11 @@ except Exception as e:
 def index():
     """Serve the main frontend page."""
     return render_template('index.html')
+
+@app.route('/test')
+def test_page():
+    """Serve the API test page."""
+    return render_template('test.html')
 
 @app.route('/static/<path:path>')
 def send_static(path):
