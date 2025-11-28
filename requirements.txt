@@ -23,6 +23,7 @@ pyttsx3>=2.90
 # Audio processing dependencies
 pyaudio>=0.2.13
 pocketsphinx>=5.0.0  # For offline speech recognition
+pydub>=0.25.1  # Audio format conversion (requires ffmpeg)
 
 # Additional audio libraries for better compatibility
 portaudio19-dev  # System dependency (install via apt)

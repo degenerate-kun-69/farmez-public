@@ -8,6 +8,7 @@ Endpoints:
 - GET  /                    - Serve frontend (index.html)
 - GET  /api/sensor          - Get current sensor readings
 - POST /api/chat            - Send message to LLM agent
+- POST /api/transcribe      - Transcribe audio to text (speech-to-text)
 - GET  /api/recommendation  - Get fertilizer recommendation
 - GET  /api/crops           - Get available crop types
 - GET  /api/fertilizers     - Get available fertilizers
@@ -21,6 +22,12 @@ from flask_cors import CORS
 from typing import Dict, Any
 import logging
 from datetime import datetime
+import io
+import tempfile
+
+# Audio processing
+import speech_recognition as sr
+from pydub import AudioSegment
 
 # Import our custom modules
 from dataloader import (
@@ -74,9 +81,13 @@ conversation_history = {}
 # AGENT INITIALIZATION (using main.py)
 # ============================================================================
 
-# Initialize agent from main.py
+# Initialize agent from main.py with app.py's dataset/sensor instances
 try:
-    agent = create_agricultural_agent()
+    agent = create_agricultural_agent(
+        sensor_instance=sensor,
+        dataset_instance=dataset,
+        npk_data_instance=npk_data
+    )
     logger.info("✓ Agricultural agent initialized successfully from main.py")
 except Exception as e:
     logger.error(f"✗ Failed to initialize agent: {e}")
@@ -325,6 +336,116 @@ def get_history(session_id):
             'error': str(e)
         }), 500
 
+@app.route('/api/transcribe', methods=['POST'])
+def transcribe_audio():
+    """
+    Transcribe audio to text using speech recognition.
+    Expects: multipart/form-data with 'audio' file and optional 'language' field
+    Returns: JSON with transcribed text
+    """
+    try:
+        # Check if audio file is present
+        if 'audio' not in request.files:
+            return jsonify({
+                'success': False,
+                'error': 'No audio file provided'
+            }), 400
+        
+        audio_file = request.files['audio']
+        language = request.form.get('language', 'en-IN')  # Default to English (India)
+        
+        # Validate language code
+        valid_languages = ['en-IN', 'hi-IN', 'en-US', 'en-GB']
+        if language not in valid_languages:
+            language = 'en-IN'
+        
+        # Save uploaded audio to temporary file
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.webm') as temp_webm:
+            audio_file.save(temp_webm.name)
+            webm_path = temp_webm.name
+        
+        # Convert WebM to WAV (speech_recognition requires WAV/AIFF/FLAC)
+        wav_path = webm_path.replace('.webm', '.wav')
+        
+        try:
+            # Convert audio format using pydub
+            audio = AudioSegment.from_file(webm_path, format='webm')
+            # Export as WAV with proper settings for speech recognition
+            audio = audio.set_frame_rate(16000).set_channels(1)  # 16kHz mono
+            audio.export(wav_path, format='wav')
+            
+            # Initialize speech recognizer
+            recognizer = sr.Recognizer()
+            
+            # Load converted WAV file
+            with sr.AudioFile(wav_path) as source:
+                # Adjust for ambient noise
+                recognizer.adjust_for_ambient_noise(source, duration=0.5)
+                audio_data = recognizer.record(source)
+            
+            # Try Google Speech Recognition first
+            try:
+                text = recognizer.recognize_google(audio_data, language=language)
+                logger.info(f"Transcribed ({language}): {text[:50]}...")
+                
+                return jsonify({
+                    'success': True,
+                    'text': text,
+                    'language': language,
+                    'method': 'google'
+                })
+            
+            except sr.UnknownValueError:
+                # Try Sphinx as fallback for offline recognition
+                try:
+                    text = recognizer.recognize_sphinx(audio_data)
+                    logger.info(f"Transcribed (offline): {text[:50]}...")
+                    
+                    return jsonify({
+                        'success': True,
+                        'text': text,
+                        'language': language,
+                        'method': 'sphinx'
+                    })
+                except Exception as sphinx_error:
+                    logger.warning(f"Sphinx recognition failed: {sphinx_error}")
+                    return jsonify({
+                        'success': False,
+                        'error': 'Could not understand audio. Please speak clearly and try again.'
+                    }), 400
+            
+            except sr.RequestError as e:
+                logger.error(f"Speech recognition service error: {e}")
+                return jsonify({
+                    'success': False,
+                    'error': f'Speech recognition service unavailable: {str(e)}'
+                }), 503
+        
+        except Exception as conversion_error:
+            logger.error(f"Audio conversion error: {conversion_error}")
+            return jsonify({
+                'success': False,
+                'error': f'Audio format conversion failed. Please check your microphone settings.'
+            }), 400
+        
+        finally:
+            # Clean up temporary files
+            try:
+                os.unlink(webm_path)
+            except:
+                pass
+            try:
+                os.unlink(wav_path)
+            except:
+                pass
+    
+    except Exception as e:
+        logger.error(f"Error in transcribe endpoint: {e}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
 # ============================================================================
 # ERROR HANDLERS
 # ============================================================================
@@ -364,6 +485,7 @@ if __name__ == '__main__':
     print("  - GET  /api/health           - Health check")
     print("  - GET  /api/sensor           - Current sensor readings")
     print("  - POST /api/chat             - Chat with agent")
+    print("  - POST /api/transcribe       - Transcribe audio to text")
     print("  - GET  /api/recommendation   - Get recommendation")
     print("  - GET  /api/crops            - Available crops")
     print("  - GET  /api/fertilizers      - Available fertilizers")

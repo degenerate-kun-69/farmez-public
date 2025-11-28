@@ -1,5 +1,6 @@
-// Flask API endpoint (change to your server URL if different)
-const API_URL = 'http://localhost:5000';
+// Flask API endpoint - use relative URL for automatic host detection
+// This works on both localhost and LAN (192.168.x.x)
+const API_URL = window.location.origin;  // Automatically uses the current host
 let currentChatId = null;
 let chats = JSON.parse(localStorage.getItem('chats')) || {};
 let currentMessages = [];
@@ -39,10 +40,12 @@ function formatMessage(text) {
 }
 
 async function sendMessage() {
-    const prompt = document.getElementById('prompt').value;
+    const promptInput = document.getElementById('prompt');
+    const prompt = promptInput.value;
+    
     if (prompt.trim()) {
         addMessage('user', prompt);
-        document.getElementById('prompt').value = '';
+        promptInput.value = '';
         
         // Show loading indicator
         const loadingId = addLoadingMessage();
@@ -72,7 +75,7 @@ async function sendMessage() {
             }
         } catch (error) {
             removeLoadingMessage(loadingId);
-            addMessage('ai', 'Error: Unable to connect to server. Please ensure Flask app is running on port 5000.');
+            addMessage('ai', 'Error: Unable to connect to server. Please ensure Flask app is running.');
             console.error('Error:', error);
         }
     }
@@ -101,13 +104,12 @@ function handleKeyPress(event) {
 }
 
 async function startRecording() {
-    if (isRecording) return; // Prevent multiple recordings
+    if (isRecording) {
+        // Stop recording
+        mediaRecorder.stop();
+        return;
+    }
     
-    // Audio recording not implemented in Flask version yet
-    // This would require a separate endpoint for audio processing
-    alert('Audio recording will be available in future updates. Please type your message for now.');
-    
-    /* TODO: Implement audio recording with Flask
     try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         mediaRecorder = new MediaRecorder(stream);
@@ -115,35 +117,103 @@ async function startRecording() {
         isRecording = true;
         updateAudioButton(true);
 
-        mediaRecorder.ondataavailable = event => audioChunks.push(event.data);
+        mediaRecorder.ondataavailable = event => {
+            if (event.data.size > 0) {
+                audioChunks.push(event.data);
+            }
+        };
+        
         mediaRecorder.onstop = async () => {
             isRecording = false;
             updateAudioButton(false);
-            const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
             
-            // Send to Flask endpoint /api/transcribe
-            const formData = new FormData();
-            formData.append('audio', audioBlob);
+            // Stop all tracks to release microphone
+            stream.getTracks().forEach(track => track.stop());
             
-            const response = await fetch(`${API_URL}/api/transcribe`, {
-                method: 'POST',
-                body: formData
-            });
+            // Create audio blob
+            const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
             
-            const data = await response.json();
-            if (data.success) {
-                document.getElementById('prompt').value = data.text;
-                sendMessage();
+            // Show loading message
+            const loadingId = addLoadingMessage();
+            
+            try {
+                // Send to Flask endpoint for transcription
+                const formData = new FormData();
+                formData.append('audio', audioBlob, 'recording.webm');
+                formData.append('language', 'en-IN'); // Can be changed to 'hi-IN' for Hindi
+                
+                const response = await fetch(`${API_URL}/api/transcribe`, {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                removeLoadingMessage(loadingId);
+                
+                if (data.success) {
+                    // Put transcribed text in input
+                    const transcribedText = data.text;
+                    document.getElementById('prompt').value = transcribedText;
+                    
+                    // Send the message
+                    addMessage('user', `🎤 ${transcribedText}`);
+                    document.getElementById('prompt').value = '';
+                    
+                    // Show loading indicator for AI response
+                    const aiLoadingId = addLoadingMessage();
+                    
+                    try {
+                        const chatResponse = await fetch(`${API_URL}/api/chat`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                message: transcribedText,
+                                session_id: sessionId
+                            })
+                        });
+                        
+                        const chatData = await chatResponse.json();
+                        removeLoadingMessage(aiLoadingId);
+                        
+                        if (chatData.success) {
+                            addMessage('ai', chatData.response);
+                            saveCurrentChat();
+                        } else {
+                            addMessage('ai', 'Error: ' + (chatData.error || 'Unknown error occurred'));
+                        }
+                    } catch (error) {
+                        removeLoadingMessage(aiLoadingId);
+                        addMessage('ai', 'Error: Unable to send message. ' + error.message);
+                    }
+                } else {
+                    addMessage('ai', 'Error: ' + (data.error || 'Could not transcribe audio'));
+                }
+            } catch (error) {
+                removeLoadingMessage(loadingId);
+                addMessage('ai', 'Error: Unable to transcribe audio. ' + error.message);
+                console.error('Transcription error:', error);
             }
         };
+        
+        // Start recording
         mediaRecorder.start();
-        setTimeout(() => mediaRecorder.stop(), 5000);
+        
+        // Auto-stop after 10 seconds (can be adjusted)
+        setTimeout(() => {
+            if (isRecording) {
+                mediaRecorder.stop();
+            }
+        }, 10000);
+        
     } catch (err) {
-        alert('Microphone permission denied: ' + err.message);
+        alert('Microphone permission denied or not available: ' + err.message);
         isRecording = false;
         updateAudioButton(false);
+        console.error('Microphone error:', err);
     }
-    */
 }
 
 function updateAudioButton(recording) {

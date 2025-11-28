@@ -140,10 +140,161 @@ class SpeechProcessor:
 # LANGCHAIN TOOLS
 # ============================================================================
 
-# Global dataset and sensor instances
+# Global dataset and sensor instances (for CLI usage)
 dataset = FertilizerDataset(DATASET_PATH, UPDATE_INTERVAL)
 sensor = Sensor(dataset)
 npk_data = load_npk_composition(NPK_DATA_PATH)
+
+def create_tools(sensor_instance, dataset_instance, npk_data_instance):
+    """
+    Create LangChain tools with specific dataset/sensor instances.
+    This allows app.py to use its own instances instead of global ones.
+    """
+    
+    def get_weather_info(query: str = "") -> str:
+        """
+        Get current weather information from sensors.
+        This includes temperature, humidity, and soil moisture from real-time sensors.
+        
+        Args:
+            query: Optional specific query about weather
+        
+        Returns:
+            Weather information as formatted string
+        """
+        return get_weather_info_from_sensor(sensor_instance)
+
+    def get_fertilizer_recommendation(crop_type: str = "") -> str:
+        """
+        Get fertilizer recommendations based on current sensor readings.
+        Returns optimal fertilizer type and NPK amounts based on real conditions.
+        
+        Args:
+            crop_type: Type of crop (optional, uses sensor reading if not specified)
+        
+        Returns:
+            Fertilizer recommendations as formatted string
+        """
+        # If crop type is specified, update sensor reading
+        if crop_type:
+            reading = sensor_instance.get_reading()
+            # We'll still use the sensor reading but can mention the query
+            result = get_fertilizer_recommendation_from_data(sensor_instance, dataset_instance, npk_data_instance)
+            if crop_type.lower() not in result.lower():
+                result = f"Note: Query was for '{crop_type}', but showing recommendation based on current conditions.\n\n" + result
+            return result
+        
+        return get_fertilizer_recommendation_from_data(sensor_instance, dataset_instance, npk_data_instance)
+
+    def get_application_schedule(days_ahead: int = 7) -> str:
+        """
+        Get fertilizer application schedule for the upcoming days.
+        Provides timing recommendations based on current conditions.
+        
+        Args:
+            days_ahead: Number of days to look ahead (default 7)
+        
+        Returns:
+            Application schedule as formatted string
+        """
+        reading = sensor_instance.get_reading()
+        
+        return f"""Fertilizer Application Schedule (Next {days_ahead} Days):
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📅 CURRENT CONDITIONS:
+• Crop: {reading['crop_type']}
+• Temperature: {reading['temperature']:.1f}°C
+• Humidity: {reading['humidity']:.1f}%
+• Soil Moisture: {reading['moisture']:.1f}%
+
+⏰ OPTIMAL APPLICATION TIME:
+• Best Time: Early morning (6-8 AM) or Late evening (4-6 PM)
+• Avoid midday application (high temperature, high evaporation)
+• Check weather forecast before application
+
+📋 RECOMMENDED SCHEDULE:
+1. Day 1-2: Basal application (if not already done)
+2. Day 7-10: First top dressing (vegetative stage)
+3. Day 21-25: Second top dressing (reproductive stage)
+4. Day 35-40: Final application (grain filling/fruiting)
+
+⚠️  IMPORTANT REMINDERS:
+✓ Avoid application before heavy rain (check forecast)
+✓ Ensure soil moisture level is 40-60% for best absorption
+✓ Apply in cool hours to minimize nutrient volatilization
+✓ Maintain 10m buffer zone from water bodies
+✓ Calibrate equipment before each application
+
+🌦️  WEATHER CONSIDERATIONS:
+• Current moisture ({reading['moisture']:.1f}%) is {'ADEQUATE' if reading['moisture'] > 35 else 'LOW'}
+• Current temperature ({reading['temperature']:.1f}°C) is {'SUITABLE' if 20 < reading['temperature'] < 32 else 'EXTREME'}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+
+    def get_environmental_impact_info(query: str = "") -> str:
+        """
+        Get information about environmental impact of fertilizer use
+        and best practices for sustainable farming.
+        
+        Args:
+            query: Specific query about environmental practices
+        
+        Returns:
+            Environmental impact information as formatted string
+        """
+        return """Environmental Impact Guidelines:
+
+Sustainable Practices:
+1. Use recommended amounts to prevent nutrient runoff
+2. Apply fertilizers during optimal weather conditions
+3. Maintain buffer zones near water bodies (minimum 10 meters)
+4. Consider slow-release fertilizers to reduce leaching
+
+Benefits of Proper Fertilizer Management:
+- Reduces groundwater contamination
+- Minimizes greenhouse gas emissions
+- Improves soil health over time
+- Increases cost-effectiveness
+
+Our recommendations are calculated to maximize yield while keeping
+environmental impact within safe limits.
+"""
+
+    # Create LangChain tools
+    tools = [
+        Tool(
+            name="GetWeatherInfo",
+            func=get_weather_info,
+            description="""Use this tool to get REAL-TIME weather and environmental information from field sensors.
+            Returns: current temperature, humidity, soil moisture, soil type, and crop type.
+            This data is updated every minute from actual sensor readings."""
+        ),
+        Tool(
+            name="GetFertilizerRecommendation",
+            func=get_fertilizer_recommendation,
+            description="""Use this tool to get specific fertilizer recommendations based on CURRENT SENSOR READINGS.
+            Returns: optimal fertilizer name (e.g., Urea, DAP, 14-35-14), NPK amounts, application rates,
+            and detailed NPK composition. Recommendations are matched from 8000+ historical records.
+            Optionally specify crop type as input."""
+        ),
+        Tool(
+            name="GetApplicationSchedule",
+            func=get_application_schedule,
+            description="""Use this tool to get fertilizer application schedule and timing recommendations.
+            Returns: optimal application times (time of day), schedule for next 7-40 days,
+            weather-based precautions, and current condition assessment."""
+        ),
+        Tool(
+            name="GetEnvironmentalImpactInfo",
+            func=get_environmental_impact_info,
+            description="""Use this tool to get information about environmental impact of fertilizers
+            and sustainable farming practices. Includes buffer zone requirements, runoff prevention,
+            and eco-friendly application methods."""
+        )
+    ]
+    
+    return tools
 
 def get_weather_info(query: str = "") -> str:
     """
@@ -292,13 +443,25 @@ tools = [
 # LANGCHAIN AGENT SETUP
 # ============================================================================
 
-def create_agricultural_agent():
+def create_agricultural_agent(sensor_instance=None, dataset_instance=None, npk_data_instance=None):
     """
     Create and configure the LangChain agent with Ollama LLM.
+    
+    Args:
+        sensor_instance: Optional Sensor instance (uses global if not provided)
+        dataset_instance: Optional FertilizerDataset instance (uses global if not provided)
+        npk_data_instance: Optional NPK data dict (uses global if not provided)
     
     Returns:
         Configured agent graph
     """
+    # Use provided instances or fall back to global ones
+    use_sensor = sensor_instance if sensor_instance is not None else sensor
+    use_dataset = dataset_instance if dataset_instance is not None else dataset
+    use_npk = npk_data_instance if npk_data_instance is not None else npk_data
+    
+    # Create tools with the specified instances
+    agent_tools = create_tools(use_sensor, use_dataset, use_npk)
     
     # Initialize ChatOpenAI pointing to Ollama server
     # Ollama provides OpenAI-compatible API
@@ -348,7 +511,7 @@ Remember: Your advice directly impacts farmers' livelihoods and the environment.
     # Create the agent using new LangChain V1.0 API
     agent = create_agent(
         model=llm,
-        tools=tools,
+        tools=agent_tools,  # Use the tools created with specific instances
         system_prompt=system_prompt
     )
     
