@@ -31,10 +31,10 @@ from dataloader import (
     get_fertilizer_recommendation_from_data
 )
 
+# Import agent creation from main.py
+from main import create_agricultural_agent
+
 # Import LangChain components
-from langchain_openai import ChatOpenAI
-from langchain.agents import create_agent
-from langchain_core.tools import Tool
 from langchain_core.messages import HumanMessage
 
 # ============================================================================
@@ -71,175 +71,13 @@ npk_data = load_npk_composition(NPK_DATA_PATH)
 conversation_history = {}
 
 # ============================================================================
-# TOOL FUNCTIONS (for LangChain Agent)
+# AGENT INITIALIZATION (using main.py)
 # ============================================================================
 
-def get_weather_info(query: str = "") -> str:
-    """Get current weather information from sensors."""
-    reading = sensor.get_reading()
-    return f"""CURRENT SENSOR READINGS FROM FIELD:
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-📊 Real-Time Environmental Data (Last updated: {reading['timestamp']})
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-🌡️  Temperature: {reading['temperature']:.1f}°C
-💧 Air Humidity: {reading['humidity']:.1f}%
-🌊 Soil Moisture: {reading['moisture']:.1f}%
-🏜️  Soil Type: {reading['soil_type']}
-🌾 Current Crop: {reading['crop_type']}
-📡 Sensor Status: {reading['sensor_status'].upper()}
-🔋 Battery Level: {reading['battery_level']}%
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-⚡ Data Source: IoT Field Sensors (Updated every 60 seconds)
-🌍 Weather Forecast: Based on local meteorological data
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-Note: These are LIVE readings from your field sensors."""
-
-def get_fertilizer_recommendation(crop_type: str = "") -> str:
-    """Get fertilizer recommendations based on current sensor readings."""
-    reading = sensor.get_reading()
-    recommendation = dataset.get_recommendation(
-        reading['temperature'], reading['humidity'],
-        reading['moisture'], reading['soil_type'], reading['crop_type']
-    )
-    
-    if not recommendation:
-        return "Unable to generate recommendation with current sensor data."
-    
-    # Get NPK composition
-    fert_name = recommendation['fertilizer_name']
-    npk_info = ""
-    if fert_name in npk_data:
-        composition = npk_data[fert_name]
-        npk_info = f"""
-📋 Fertilizer Composition Details:
-• Nitrogen (N): {composition['nitrogen_percent']:.1f}%
-• Phosphorous (P₂O₅): {composition['phosphorous_percent']:.1f}%
-• Potassium (K₂O): {composition['potassium_percent']:.1f}%
-• Description: {composition.get('description', 'N/A')}
-"""
-    
-    return f"""FERTILIZER RECOMMENDATION BASED ON CURRENT CONDITIONS:
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-📍 FIELD CONDITIONS (from sensors):
-• Temperature: {reading['temperature']:.1f}°C
-• Humidity: {reading['humidity']:.1f}%
-• Soil Moisture: {reading['moisture']:.1f}%
-• Soil Type: {reading['soil_type']}
-• Crop: {reading['crop_type']}
-
-✅ RECOMMENDED FERTILIZER: {recommendation['fertilizer_name']}
-
-📊 Application Rates (per hectare):
-• Nitrogen (N): {recommendation['nitrogen']:.0f} kg/ha
-• Phosphorous (P): {recommendation['phosphorous']:.0f} kg/ha
-• Potassium (K): {recommendation['potassium']:.0f} kg/ha
-{npk_info}
-🎯 Match Quality: {recommendation['match_quality'].upper()}
-📈 Based on: {len(dataset.df)} historical records analysis
-
-⚠️  WEATHER-BASED PRECAUTIONS:
-{'• Soil moisture is LOW - consider irrigation before application' if reading['moisture'] < 35 else '• Soil moisture is ADEQUATE for application'}
-{'• Temperature is HIGH - apply in early morning or evening' if reading['temperature'] > 32 else '• Temperature is SUITABLE for application'}
-{'• Humidity is HIGH - monitor for fungal issues' if reading['humidity'] > 70 else '• Humidity is within normal range'}
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Data Sources: Real-time field sensors + Historical weather patterns + Agronomic database
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-"""
-
-def get_application_schedule(days_ahead: int = 7) -> str:
-    """Get fertilizer application schedule."""
-    reading = sensor.get_reading()
-    return f"""Fertilizer Application Schedule (Next {days_ahead} Days):
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Current Conditions: {reading['crop_type']}, {reading['temperature']:.1f}°C
-Best Time: Early morning (6-8 AM) or Late evening (4-6 PM)
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-"""
-
-def get_environmental_impact_info(query: str = "") -> str:
-    """Get environmental impact information."""
-    return """Environmental Impact Guidelines:
-- Use recommended amounts to prevent nutrient runoff
-- Maintain 10m buffer from water bodies
-- Apply during optimal weather conditions
-"""
-
-# Create LangChain tools
-tools = [
-    Tool(name="GetWeatherInfo", func=get_weather_info,
-         description="Get real-time sensor readings: temperature, humidity, moisture, soil type, crop type"),
-    Tool(name="GetFertilizerRecommendation", func=get_fertilizer_recommendation,
-         description="Get fertilizer recommendations with NPK composition based on current conditions"),
-    Tool(name="GetApplicationSchedule", func=get_application_schedule,
-         description="Get fertilizer application timing and schedule"),
-    Tool(name="GetEnvironmentalImpactInfo", func=get_environmental_impact_info,
-         description="Get environmental impact and sustainable farming practices"),
-]
-
-# ============================================================================
-# AGENT INITIALIZATION
-# ============================================================================
-
-def create_agricultural_agent():
-    """Create and configure the LangChain agent."""
-    llm = ChatOpenAI(
-        base_url=f"{OLLAMA_BASE_URL}/v1",
-        api_key="ollama",
-        model=MODEL_NAME,
-        temperature=0.7,
-        max_tokens=4096,
-    )
-    
-    system_prompt = """You are an expert agricultural advisor helping farmers optimize fertilizer usage.
-
-Your Role:
-- Provide accurate, actionable advice on fertilizer usage
-- Consider real-time sensor data (temperature, humidity, soil moisture)
-- Prioritize sustainable farming practices
-- Communicate clearly in simple language
-- Be empathetic and patient
-
-Dataset: Real-time sensor data updated every minute, 8000+ historical records.
-
-CRITICAL INSTRUCTIONS:
-1. ALWAYS start your response by saying: "Based on your current sensor data and weather conditions..."
-2. ALWAYS use the GetWeatherInfo tool FIRST to get current sensor readings
-3. ALWAYS use the GetFertilizerRecommendation tool to get specific fertilizer advice
-4. Reference the SPECIFIC sensor values in your response (e.g., "With temperature at 28°C...")
-5. Mention that recommendations are based on "real-time field sensors" and "weather forecasts"
-
-Response Format (FOLLOW THIS):
-"Based on your current sensor data and weather conditions, I can see that [mention specific readings from tools]. 
-
-For your [crop type] in [soil type], I recommend [specific fertilizer from tool].
-
-Here's why: [explain based on actual sensor data]
-
-Application advice: [timing and method]"
-
-When answering:
-1. ALWAYS call GetWeatherInfo first
-2. ALWAYS call GetFertilizerRecommendation second
-3. Reference the actual data from tools in your response
-4. Explain reasoning based on sensor readings
-5. Provide practical, implementable solutions
-6. Warn about risks (rain, over-fertilization)
-7. Be concise but comprehensive
-
-Remember: Your advice impacts farmers' livelihoods and the environment. Always base recommendations on the CURRENT sensor data and tools."""
-    
-    agent = create_agent(model=llm, tools=tools, system_prompt=system_prompt)
-    return agent
-
-# Initialize agent
+# Initialize agent from main.py
 try:
     agent = create_agricultural_agent()
-    logger.info("✓ Agricultural agent initialized successfully")
+    logger.info("✓ Agricultural agent initialized successfully from main.py")
 except Exception as e:
     logger.error(f"✗ Failed to initialize agent: {e}")
     agent = None
