@@ -1,0 +1,163 @@
+{
+  "urea": {
+    "type": "nitrogenous",
+    "composition": { "N": 46, "P": 0, "K": 0 },
+    "recommended_crops": ["wheat", "rice", "maize", "sugarcane", "cotton"],
+    "suitable_soil_types": ["all"],
+    "best_usage_stage": ["vegetative", "flowering"],
+    "notes": "Fast release nitrogen; avoid application before heavy rain; split doses recommended."
+  },
+
+  "neem_coated_urea": {
+    "type": "nitrogenous_slow_release",
+    "composition": { "N": 46, "P": 0, "K": 0 },
+    "recommended_crops": ["wheat", "rice", "maize", "sugarcane"],
+    "suitable_soil_types": ["all"],
+    "best_usage_stage": ["vegetative"],
+    "notes": "Slower nitrogen release, reduces leaching and volatilization."
+  },
+
+  "ammonium_sulphate": {
+    "type": "nitrogen_sulphur",
+    "composition": { "N": 20.6, "S": 24 },
+    "recommended_crops": ["rice", "sugarcane"],
+    "suitable_soil_types": ["alkaline", "neutral"],
+    "best_usage_stage": ["basal"],
+    "notes": "Preferrable in soils needing sulphur or in rice fields; reduces pH slightly."
+  },
+
+  "dap": {
+    "type": "phosphatic_nitrogenous",
+    "composition": { "N": 18, "P": 46, "K": 0 },
+    "recommended_crops": ["wheat", "rice", "maize", "cotton", "sugarcane"],
+    "suitable_soil_types": ["all"],
+    "best_usage_stage": ["basal"],
+    "notes": "Excellent starter fertilizer; avoid mixing with urea in moist conditions."
+  },
+
+  "ssp": {
+    "type": "phosphatic_single_super",
+    "composition": { "N": 0, "P": 16, "K": 0, "S": 11 },
+    "recommended_crops": ["cotton", "wheat", "sugarcane"],
+    "suitable_soil_types": ["alkaline", "neutral"],
+    "best_usage_stage": ["basal"],
+    "notes": "Provides sulphur in addition to phosphorus; improves root development."
+  },
+
+  "mop": {
+    "type": "potassic",
+    "composition": { "N": 0, "P": 0, "K": 60 },
+    "recommended_crops": ["cotton", "sugarcane", "maize"],
+    "suitable_soil_types": ["sandy", "loamy"],
+    "best_usage_stage": ["basal", "vegetative"],
+    "notes": "Contains chloride; not suitable for chloride-sensitive crops."
+  },
+
+  "sop": {
+    "type": "potassic_sulphur",
+    "composition": { "N": 0, "P": 0, "K": 50, "S": 18 },
+    "recommended_crops": ["cotton", "sugarcane"],
+    "suitable_soil_types": ["all"],
+    "best_usage_stage": ["basal", "vegetative"],
+    "notes": "Preferred over MOP for chloride-sensitive crops like cotton."
+  },
+
+  "npk_10_26_26": {
+    "type": "complex_npk",
+    "composition": { "N": 10, "P": 26, "K": 26 },
+    "recommended_crops": ["cotton", "sugarcane", "wheat"],
+    "suitable_soil_types": ["loamy", "clay_loam"],
+    "best_usage_stage": ["basal"],
+    "notes": "Balanced P and K for potassium-demanding crops."
+  },
+
+  "npk_12_32_16": {
+    "type": "complex_npk",
+    "composition": { "N": 12, "P": 32, "K": 16 },
+    "recommended_crops": ["wheat", "rice", "maize"],
+    "suitable_soil_types": ["all"],
+    "best_usage_stage": ["basal"],
+    "notes": "High phosphorus content suitable for early root development."
+  },
+
+  "npk_20_20_0": {
+    "type": "complex_npk",
+    "composition": { "N": 20, "P": 20, "K": 0 },
+    "recommended_crops": ["wheat", "maize", "cotton"],
+    "suitable_soil_types": ["all"],
+    "best_usage_stage": ["vegetative"],
+    "notes": "Balanced N and P; ideal for mid-growth stages."
+  },
+
+  "npk_14_35_14": {
+    "type": "complex_npk",
+    "composition": { "N": 14, "P": 35, "K": 14 },
+    "recommended_crops": ["maize", "cotton"],
+    "suitable_soil_types": ["loam", "silty_loam"],
+    "best_usage_stage": ["basal"],
+    "notes": "High phosphorus starter fertilizer."
+  },
+
+  "usg": {
+    "type": "deep_placement_urea",
+    "composition": { "N": 46 },
+    "recommended_crops": ["rice"],
+    "suitable_soil_types": ["clay", "clay_loam"],
+    "best_usage_stage": ["basal"],
+    "notes": "Deep placement reduces nitrogen loss in rice paddies."
+  },
+
+  "nano_urea": {
+    "type": "foliar_nitrogen_nano",
+    "composition": { "N": 4 },
+    "recommended_crops": ["rice", "wheat"],
+    "suitable_soil_types": ["all"],
+    "best_usage_stage": ["vegetative", "flowering"],
+    "notes": "Acts as nitrogen booster; foliar spray only."
+  },
+
+  "fym": {
+    "type": "organic",
+    "composition": { "N": 0.5, "P": 0.2, "K": 0.5 },
+    "recommended_crops": ["all"],
+    "suitable_soil_types": ["all"],
+    "best_usage_stage": ["basal"],
+    "notes": "Improves soil structure and fertility; slow nutrient release."
+  },
+
+  "vermicompost": {
+    "type": "organic",
+    "composition": { "N": 1.5, "P": 0.7, "K": 1.0 },
+    "recommended_crops": ["all"],
+    "suitable_soil_types": ["all"],
+    "best_usage_stage": ["basal"],
+    "notes": "Fast nutrient release; excellent soil conditioner."
+  },
+
+  "zinc_sulphate": {
+    "type": "micronutrient",
+    "composition": { "Zn": 21 },
+    "recommended_crops": ["rice", "wheat", "maize"],
+    "suitable_soil_types": ["sandy_loam", "alkaline"],
+    "best_usage_stage": ["basal"],
+    "notes": "Corrects zinc deficiency; essential for rice."
+  },
+
+  "borax": {
+    "type": "micronutrient",
+    "composition": { "B": 10 },
+    "recommended_crops": ["cotton", "sugarcane"],
+    "suitable_soil_types": ["all"],
+    "best_usage_stage": ["flowering"],
+    "notes": "Corrects boron deficiency; improves flowering and sugar accumulation."
+  },
+
+  "ferrous_sulphate": {
+    "type": "micronutrient",
+    "composition": { "Fe": 19 },
+    "recommended_crops": ["rice", "sugarcane"],
+    "suitable_soil_types": ["alkaline"],
+    "best_usage_stage": ["vegetative"],
+    "notes": "Corrects iron deficiency; common in alkaline soils."
+  }
+}

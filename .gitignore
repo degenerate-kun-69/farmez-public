@@ -13,3 +13,4 @@ build/
 .env.test.local
 .env.production.local
 .vscode/
+/fertilizer_model/venv/
