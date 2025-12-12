@@ -1,0 +1,77 @@
+{
+  "wheat": {
+    "soil_preference": {
+      "soil_types": ["loam", "clay loam", "sandy loam"],
+      "ph_range": "6.0 - 7.5"
+    },
+    "nutrient_requirement_kg_per_hectare": {
+      "total": { "N": 150, "P": 60, "K": 40 },
+      "stages": {
+        "basal": { "N": 60, "P": 60, "K": 40 },
+        "vegetative": { "N": 40, "P": 0, "K": 0 },
+        "flowering": { "N": 30, "P": 0, "K": 0 },
+        "maturity": { "N": 20, "P": 0, "K": 0 }
+      }
+    }
+  },
+  "rice": {
+    "soil_preference": {
+      "soil_types": ["clay", "clay loam", "silty loam"],
+      "ph_range": "5.5 - 7.0"
+    },
+    "nutrient_requirement_kg_per_hectare": {
+      "total": { "N": 120, "P": 60, "K": 40 },
+      "stages": {
+        "basal": { "N": 40, "P": 60, "K": 40 },
+        "vegetative": { "N": 40, "P": 0, "K": 0 },
+        "flowering": { "N": 40, "P": 0, "K": 0 },
+        "maturity": { "N": 0, "P": 0, "K": 0 }
+      }
+    }
+  },
+  "cotton": {
+    "soil_preference": {
+      "soil_types": ["sandy loam", "loam", "black cotton soil"],
+      "ph_range": "6.0 - 7.5"
+    },
+    "nutrient_requirement_kg_per_hectare": {
+      "total": { "N": 100, "P": 50, "K": 50 },
+      "stages": {
+        "basal": { "N": 30, "P": 50, "K": 50 },
+        "vegetative": { "N": 40, "P": 0, "K": 0 },
+        "flowering": { "N": 20, "P": 0, "K": 0 },
+        "maturity": { "N": 10, "P": 0, "K": 0 }
+      }
+    }
+  },
+  "maize": {
+    "soil_preference": {
+      "soil_types": ["loam", "silt loam", "clay loam"],
+      "ph_range": "5.5 - 7.5"
+    },
+    "nutrient_requirement_kg_per_hectare": {
+      "total": { "N": 150, "P": 60, "K": 40 },
+      "stages": {
+        "basal": { "N": 60, "P": 60, "K": 40 },
+        "vegetative": { "N": 50, "P": 0, "K": 0 },
+        "flowering": { "N": 40, "P": 0, "K": 0 },
+        "maturity": { "N": 0, "P": 0, "K": 0 }
+      }
+    }
+  },
+  "sugarcane": {
+    "soil_preference": {
+      "soil_types": ["loam", "clay loam", "sandy loam"],
+      "ph_range": "6.0 - 7.5"
+    },
+    "nutrient_requirement_kg_per_hectare": {
+      "total": { "N": 250, "P": 80, "K": 80 },
+      "stages": {
+        "basal": { "N": 80, "P": 80, "K": 80 },
+        "vegetative": { "N": 100, "P": 0, "K": 0 },
+        "flowering": { "N": 70, "P": 0, "K": 0 },
+        "maturity": { "N": 0, "P": 0, "K": 0 }
+      }
+    }
+  }
+}
