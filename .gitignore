@@ -14,3 +14,4 @@ build/
 .env.production.local
 .vscode/
 /fertilizer_model/venv/
+.cache.sqlite
