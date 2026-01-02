@@ -1,4 +1,4 @@
-# 🌾 Agricultural Advisory System with LangChain & Ollama
+# Farm EZ
 
 An intelligent agricultural advisory system that helps farmers optimize fertilizer usage while minimizing environmental impact. Built with LangChain V1.0, Ollama, and AMD ROCm GPU acceleration.
 
