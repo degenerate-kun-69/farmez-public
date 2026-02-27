@@ -16,7 +16,9 @@ Endpoints:
 """
 
 import os
+import sys
 import json
+import importlib.util
 from flask import Flask, request, jsonify, render_template, send_from_directory
 from flask_cors import CORS
 from typing import Dict, Any
@@ -24,7 +26,7 @@ import logging
 from datetime import datetime
 import io
 import tempfile
-
+import requests
 # Audio processing
 import speech_recognition as sr
 from pydub import AudioSegment
@@ -40,6 +42,16 @@ from dataloader import (
 
 # Import agent creation from main.py
 from main import create_agricultural_agent
+
+# Import the fertilizer advisory orchestrator from fertilizer_model/main.py.
+# We use importlib so the name 'main' here doesn't shadow the root main.py.
+_fm_spec = importlib.util.spec_from_file_location(
+    "fertilizer_model.main",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "fertilizer_model", "main.py")
+)
+_fm_module = importlib.util.module_from_spec(_fm_spec)
+_fm_spec.loader.exec_module(_fm_module)
+fertilizer_orchestrate = _fm_module.orchestrate
 
 # Import LangChain components
 from langchain_core.messages import HumanMessage
@@ -319,6 +331,48 @@ def get_fertilizers():
             'error': str(e)
         }), 500
 
+@app.route('/api/advisory', methods=['POST'])
+def fertilizer_advisory():
+    """
+    Run the full fertilizer advisory pipeline.
+
+    Expects JSON body:
+    {
+      "crop":       "wheat",          # wheat/rice/cotton/maize/sugarcane
+      "stage":      "vegetative",      # basal/vegetative/flowering/maturity
+      "soil_type":  "loam",            # loam/clay loam/sandy loam/clay/silty loam
+      "N":          40,                # soil nitrogen  kg/ha
+      "P":          20,                # soil phosphorus kg/ha
+      "K":          30,                # soil potassium  kg/ha
+      "pH":         6.5,
+
+      // Weather – supply ONE of:
+      "city":       "Ludhiana",        // auto-fetches from Open-Meteo
+      // OR provide values directly:
+      "rainfall_24h": 5,
+      "temp":         28,
+      "humidity":     65,
+      "wind_speed":   12,
+
+      "top_k":      4                  // optional: number of candidates (default 4)
+    }
+    """
+    try:
+        data = request.json
+        if not data:
+            return jsonify({'success': False, 'error': 'Request body is required'}), 400
+
+        result = fertilizer_orchestrate(data)
+        return jsonify({'success': True, **result})
+
+    except ValueError as exc:
+        logger.warning(f"Advisory validation error: {exc}")
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception as exc:
+        logger.error(f"Error in advisory endpoint: {exc}", exc_info=True)
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
 @app.route('/api/history/<session_id>', methods=['GET'])
 def get_history(session_id):
     """Get conversation history for a session."""
@@ -526,6 +580,7 @@ if __name__ == '__main__':
     print("  - GET  /api/recommendation   - Get recommendation")
     print("  - GET  /api/crops            - Available crops")
     print("  - GET  /api/fertilizers      - Available fertilizers")
+    print("  - POST /api/advisory         - Full fertilizer advisory")
     print("=" * 60)
     
     # Run Flask app in HTTP mode only
