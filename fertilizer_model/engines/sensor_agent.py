@@ -32,13 +32,6 @@
 #     }
 
 
-
-
-
-
-
-
-
 ##Modifying with weather api to automatically get the rainfall data
 
 # engines/sensor_agent.py
@@ -69,18 +62,22 @@ def get_weather_data():
         # "rainfall_24h": 50, # Temporary fixed value for testing
         "temperature": weather["temp_avg_24h"],
         "humidity": weather["humidity_avg_24h"],
-        "wind_speed": weather["wind_avg_24h"]
+        "wind_speed": weather["wind_avg_24h"],
     }
 
 
 def get_manual_input():
     print("\nENTER SOIL & CROP DETAILS")
     print("-------------------------")
-
+    # GET thru web interface and pass value
     crop = input("Crop (wheat/rice/cotton/maize/sugarcane): ").strip().lower()
-    stage = input("Growth stage (basal/vegetative/flowering/maturity): ").strip().lower()
-    soil_type = input("Soil type (loam/clay loam/sandy loam/clay/silty loam): ").strip().lower()
-
+    stage = (
+        input("Growth stage (basal/vegetative/flowering/maturity): ").strip().lower()
+    )
+    soil_type = (
+        input("Soil type (loam/clay loam/sandy loam/clay/silty loam): ").strip().lower()
+    )
+    # GET thru
     try:
         N = float(input("Soil Nitrogen (N) in kg/ha: ").strip())
         P = float(input("Soil Phosphorus (P) in kg/ha: ").strip())
@@ -101,11 +98,10 @@ def get_manual_input():
         "P": P,
         "K": K,
         "pH": ph,
-
         # auto weather values
         "rainfall_24h": weather["rainfall_24h"],
         # "rainfall_24h": 50, # Temporary fixed value for testing
         "temp": weather["temperature"],
         "humidity": weather["humidity"],
-        "wind_speed": weather["wind_speed"]
+        "wind_speed": weather["wind_speed"],
     }

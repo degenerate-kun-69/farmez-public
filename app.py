@@ -474,10 +474,11 @@ if __name__ == '__main__':
     import os
     import socket
     
-    # Check if SSL certificates exist
-    cert_path = 'certs/cert.pem'
-    key_path = 'certs/key.pem'
-    use_https = os.path.exists(cert_path) and os.path.exists(key_path)
+    # HTTPS/SSL disabled - running in HTTP mode only
+    # # Check if SSL certificates exist
+    # cert_path = 'certs/cert.pem'
+    # key_path = 'certs/key.pem'
+    # use_https = os.path.exists(cert_path) and os.path.exists(key_path)
     
     # Get local IP address
     try:
@@ -498,16 +499,21 @@ if __name__ == '__main__':
     print("=" * 60)
     print("\nStarting Flask server...")
     
-    if use_https:
-        protocol = "https"
-        print("✓ SSL certificates found - Running in HTTPS mode")
-        print("⚠️  Your browser will show a security warning (self-signed certificate)")
-        print("   Click 'Advanced' → 'Proceed to localhost (unsafe)' to continue")
-    else:
-        protocol = "http"
-        print("⚠️  Running in HTTP mode (SSL certificates not found)")
-        print("⚠️  Microphone access will only work on localhost, not on LAN")
-        print("   Run './generate_cert.sh' to enable HTTPS for LAN access")
+    # Force HTTP mode
+    protocol = "http"
+    print("⚠️  Running in HTTP mode")
+    print("⚠️  Microphone access will only work on localhost, not on LAN")
+    
+    # if use_https:
+    #     protocol = "https"
+    #     print("✓ SSL certificates found - Running in HTTPS mode")
+    #     print("⚠️  Your browser will show a security warning (self-signed certificate)")
+    #     print("   Click 'Advanced' → 'Proceed to localhost (unsafe)' to continue")
+    # else:
+    #     protocol = "http"
+    #     print("⚠️  Running in HTTP mode (SSL certificates not found)")
+    #     print("⚠️  Microphone access will only work on localhost, not on LAN")
+    #     print("   Run './generate_cert.sh' to enable HTTPS for LAN access")
     
     print(f"\nAccess the application at:")
     print(f"  - Local:   {protocol}://localhost:5000")
@@ -522,19 +528,19 @@ if __name__ == '__main__':
     print("  - GET  /api/fertilizers      - Available fertilizers")
     print("=" * 60)
     
-    # Run Flask app with or without SSL
-    if use_https:
-        app.run(
-            host='0.0.0.0',
-            port=5000,
-            debug=True,
-            threaded=True,
-            ssl_context=(cert_path, key_path)
-        )
-    else:
-        app.run(
-            host='0.0.0.0',
-            port=5000,
-            debug=True,
-            threaded=True
-        )
+    # Run Flask app in HTTP mode only
+    # if use_https:
+    #     app.run(
+    #         host='0.0.0.0',
+    #         port=5000,
+    #         debug=True,
+    #         threaded=True,
+    #         ssl_context=(cert_path, key_path)
+    #     )
+    # else:
+    app.run(
+        host='127.0.0.1',
+        port=5000,
+        debug=True,
+        threaded=True
+    )

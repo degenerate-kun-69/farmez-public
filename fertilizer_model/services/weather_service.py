@@ -22,7 +22,7 @@ import openmeteo_requests
 from datetime import datetime, timedelta
 
 # Setup cached session + retries
-cache_session = requests_cache.CachedSession('.cache', expire_after=3600)
+cache_session = requests_cache.CachedSession(".cache", expire_after=3600)
 retry_session = retry(cache_session, retries=5, backoff_factor=0.2)
 openmeteo = openmeteo_requests.Client(session=retry_session)
 
@@ -48,14 +48,9 @@ def fetch_hourly_forecast(lat, lon):
     params = {
         "latitude": lat,
         "longitude": lon,
-        "hourly": [
-            "temperature_2m",
-            "relative_humidity_2m",
-            "wind_speed_10m",
-            "rain"
-        ],
+        "hourly": ["temperature_2m", "relative_humidity_2m", "wind_speed_10m", "rain"],
         "forecast_days": 2,
-        "timezone": "auto"
+        "timezone": "auto",
     }
     responses = openmeteo.weather_api(url, params=params)
     return responses[0]
@@ -74,16 +69,18 @@ def summarize_forecast(response):
         start=pd.to_datetime(hourly.Time(), unit="s"),
         end=pd.to_datetime(hourly.TimeEnd(), unit="s"),
         freq=pd.Timedelta(seconds=hourly.Interval()),
-        inclusive="left"
+        inclusive="left",
     )
 
-    df = pd.DataFrame({
-        "time": timestamps,
-        "temp": temps,
-        "humidity": humidity,
-        "wind_m_s": wind_m_s,
-        "rain": rain
-    })
+    df = pd.DataFrame(
+        {
+            "time": timestamps,
+            "temp": temps,
+            "humidity": humidity,
+            "wind_m_s": wind_m_s,
+            "rain": rain,
+        }
+    )
 
     now = datetime.utcnow()
     df_future = df[df["time"] >= now]
@@ -99,7 +96,7 @@ def summarize_forecast(response):
         "rain_48h": round(df_48["rain"].sum(), 2),
         "temp_avg_24h": round(df_24["temp"].mean(), 2),
         "humidity_avg_24h": round(df_24["humidity"].mean(), 2),
-        "wind_avg_24h": round(df_24["wind_kmh"].mean(), 2)
+        "wind_avg_24h": round(df_24["wind_kmh"].mean(), 2),
     }
 
 
