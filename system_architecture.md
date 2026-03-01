@@ -362,3 +362,92 @@ flowchart TD
     NPK_Dict --> Enrich
     CachedReading --> Filter
 ```
+# 3. Deployment Diagram
+```mermaid
+graph TB
+    subgraph "Farmer's Device"
+        Mobile["📱 Mobile Browser<br/>or Desktop"]
+    end
+
+    subgraph "Application Server (Single Machine)"
+        subgraph "Python Runtime"
+            Flask["Flask App<br/>(:5000, HTTP/HTTPS)"]
+            Agent["LangChain Agent<br/>(In-Process)"]
+        end
+        
+        subgraph "Ollama Runtime"
+            OllamaServer["Ollama Server<br/>(:11434)"]
+            GPTModel["GPT-OSS:20B Model<br/>(AMD ROCm GPU)"]
+        end
+
+        subgraph "File System"
+            DataDir["data/<br/>CSV + JSON"]
+            CertsDir["certs/<br/>SSL Certs"]
+        end
+    end
+
+    subgraph "External APIs"
+        GoogleSpeech["Google Speech-to-Text<br/>(Cloud, optional)"]
+    end
+
+    Mobile -->|HTTPS/HTTP| Flask
+    Flask -->|OpenAI-compatible API| OllamaServer
+    OllamaServer --> GPTModel
+    Flask --> DataDir
+    Flask --> CertsDir
+    Flask -.->|Speech transcription| GoogleSpeech
+```
+# 4. State Diagram (Agent ReAct loop)
+```mermaid
+stateDiagram-v2
+    [*] --> ReceiveInput: User sends message
+    
+    ReceiveInput --> ThinkingPhase: Pass to LLM with system prompt
+    
+    ThinkingPhase --> ToolSelection: LLM decides tool needed
+    ThinkingPhase --> DirectAnswer: LLM has enough info
+    
+    ToolSelection --> ExecuteTool: Call selected tool
+    
+    ExecuteTool --> GetWeatherInfo: Weather query
+    ExecuteTool --> GetFertilizerRec: Fertilizer query
+    ExecuteTool --> GetSchedule: Schedule query
+    ExecuteTool --> GetEnvImpact: Environmental query
+    
+    GetWeatherInfo --> Observation: Return sensor data
+    GetFertilizerRec --> Observation: Return NPK recommendation
+    GetSchedule --> Observation: Return schedule
+    GetEnvImpact --> Observation: Return guidelines
+    
+    Observation --> ThinkingPhase: Process observation (iterate)
+    
+    state ThinkingPhase {
+        [*] --> Reason
+        Reason --> DecideAction
+        DecideAction --> [*]
+    }
+    
+    DirectAnswer --> FormatResponse: Generate natural language
+    FormatResponse --> UpdateHistory: Append to chat history
+    UpdateHistory --> [*]: Return response to user
+
+    note right of ExecuteTool
+        max_iterations = 5
+        (prevents infinite loops)
+    end note
+```
+# 5. API endpoints
+
+| Method   | Endpoint              | Description               | Input                                                              | Output                                    |
+| -------- | --------------------- | ------------------------- | ------------------------------------------------------------------ | ----------------------------------------- |
+| GET      | `/`                   | Serve frontend SPA        | —                                                                  | HTML                                      |
+| GET      | `/api/health`         | Health check              | —                                                                  | `{status, agent_status, dataset_records}` |
+| GET      | `/api/sensor`         | Sensor readings           | `?force_new=true`                                                  | `{temperature, humidity, moisture, ...}`  |
+| POST     | `/api/chat`           | Chat with agent           | `{message, session_id}`                                            | `{response, session_id}`                  |
+| POST     | `/api/transcribe`     | Speech-to-text            | `FormData {audio, language}`                                       | `{text, method}`                          |
+| GET/POST | `/api/recommendation` | Fertilizer recommendation | Optional `{temperature, humidity, moisture, soil_type, crop_type}` | `{fertilizer_name, N, P, K}`              |
+| GET      | `/api/crops`          | List crop types           | —                                                                  | `{crops: [...]}`                          |
+| GET      | `/api/fertilizers`    | List fertilizers + NPK    | —                                                                  | `{fertilizers: [...]}`                    |
+| GET      | `/api/history/:id`    | Chat history              | `:session_id`                                                      | `{history: [...]}`                        |
+
+
