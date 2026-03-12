@@ -349,7 +349,7 @@ def fertilizer_advisory():
       // Weather – supply ONE of:
       "city":       "Ludhiana",        // auto-fetches from Open-Meteo
       // OR provide values directly:
-      "rainfall_24h": 5,
+      "rainfall_24h":  5,
       "temp":         28,
       "humidity":     65,
       "wind_speed":   12,
