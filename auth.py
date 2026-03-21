@@ -32,16 +32,10 @@ logger = logging.getLogger(__name__)
 # DATABASE CONNECTION
 # ============================================================================
 
-def get_db():
+def get_db()->str:
     """
     Open and return a psycopg2 connection.
     Reads DATABASE_URL from environment.
-
-    Supported providers (all free tier):
-      Neon     -> postgresql://user:pass@ep-xxx.region.aws.neon.tech/neondb?sslmode=require
-      Supabase -> postgresql://postgres:pass@db.ref.supabase.co:5432/postgres
-      Railway  -> postgresql://postgres:pass@host.railway.app:5432/railway
-      Aiven    -> postgresql://avnadmin:pass@host.aivencloud.com:port/defaultdb?sslmode=require
     """
     try:
         import psycopg2
