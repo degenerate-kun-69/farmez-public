@@ -41,18 +41,13 @@ def get_db()->str:
         import psycopg2
         import psycopg2.extras
     except ImportError:
-        raise RuntimeError(
-            "psycopg2 not installed.\n"
-            "Run: pip install psycopg2-binary"
-        )
+        logger.error("psycopg2 not installed. Run: pip install psycopg2-binary")
+        raise RuntimeError("psycopg2 not installed. Run: pip install psycopg2-binary")
 
     database_url = os.environ.get("DATABASE_URL")
     if not database_url:
-        raise RuntimeError(
-            "DATABASE_URL is not set.\n"
-            "Create a .env file next to app.py with:\n"
-            "  DATABASE_URL=postgresql://user:password@host:port/dbname"
-        )
+        logger.error("DATABASE_URL is not set. Add it to your .env file.")
+        raise RuntimeError("DATABASE_URL is not set. Add it to your .env file.")
 
     conn = psycopg2.connect(database_url)
     return conn
@@ -79,7 +74,6 @@ def init_db():
             """)
         conn.commit()
         logger.info("✓ PostgreSQL users table ready")
-        print("✓ PostgreSQL database ready")
     except Exception as e:
         conn.rollback()
         logger.error(f"✗ DB init error: {e}")
@@ -104,17 +98,28 @@ def verify_password(password: str, password_hash: str) -> bool:
 # VALIDATION
 # ============================================================================
 
-def validate_registration(username: str, email: str, password: str) -> list:
-    errors = []
+def validate_registration(username: str, email: str, password: str) -> str | None:
+    """
+    Validate registration inputs.
+    Returns an error message string if invalid, or None if valid.
+    """
     if not username or len(username) < 3:
-        errors.append("Username must be at least 3 characters.")
+        logger.warning(f"Registration validation failed — username too short: '{username}'")
+        return "Username must be at least 3 characters."
+
     if not re.match(r'^[a-zA-Z0-9_]+$', username or ''):
-        errors.append("Username can only contain letters, numbers, and underscores.")
+        logger.warning(f"Registration validation failed — invalid characters in username: '{username}'")
+        return "Username can only contain letters, numbers, and underscores."
+
     if not email or "@" not in email:
-        errors.append("A valid email is required.")
+        logger.warning(f"Registration validation failed — invalid email: '{email}'")
+        return "A valid email is required."
+
     if not password or len(password) < 6:
-        errors.append("Password must be at least 6 characters.")
-    return errors
+        logger.warning("Registration validation failed — password too short")
+        return "Password must be at least 6 characters."
+
+    return None
 
 
 # ============================================================================
@@ -126,9 +131,9 @@ def register_user(username: str, email: str, password: str) -> dict:
     Register a new user.
     Returns { success: True } or { success: False, error: str }
     """
-    errors = validate_registration(username, email, password)
-    if errors:
-        return {"success": False, "error": " ".join(errors)}
+    error = validate_registration(username, email, password)
+    if error:
+        return {"success": False, "error": error}
 
     conn = get_db()
     try:
@@ -138,16 +143,21 @@ def register_user(username: str, email: str, password: str) -> dict:
                 (username.strip().lower(), email.strip().lower(), hash_password(password))
             )
         conn.commit()
+        logger.info(f"New user registered: '{username.strip().lower()}'")
         return {"success": True}
+
     except Exception as e:
         conn.rollback()
         err = str(e).lower()
         if "unique" in err and "username" in err:
+            logger.warning(f"Registration failed — username already taken: '{username}'")
             return {"success": False, "error": "Username already taken."}
         if "unique" in err and "email" in err:
+            logger.warning(f"Registration failed — email already registered: '{email}'")
             return {"success": False, "error": "Email already registered."}
-        logger.error(f"register_user error: {e}")
+        logger.error(f"register_user unexpected error for '{username}': {e}")
         return {"success": False, "error": "Registration failed. Please try again."}
+
     finally:
         conn.close()
 
@@ -158,6 +168,7 @@ def login_user(username_or_email: str, password: str) -> dict:
     Returns { success: True, user: dict } or { success: False, error: str }
     """
     if not username_or_email or not password:
+        logger.warning("Login attempt with missing username or password")
         return {"success": False, "error": "Username and password are required."}
 
     conn = get_db()
@@ -174,9 +185,11 @@ def login_user(username_or_email: str, password: str) -> dict:
             row = cur.fetchone()
 
         if not row:
+            logger.warning(f"Login failed — user not found: '{username_or_email}'")
             return {"success": False, "error": "Invalid username or password."}
 
         if not verify_password(password, row["password_hash"]):
+            logger.warning(f"Login failed — wrong password for user: '{row['username']}'")
             return {"success": False, "error": "Invalid username or password."}
 
         # Update last_login
@@ -187,6 +200,7 @@ def login_user(username_or_email: str, password: str) -> dict:
             )
         conn.commit()
 
+        logger.info(f"User logged in: '{row['username']}'")
         return {
             "success": True,
             "user": {
@@ -195,9 +209,11 @@ def login_user(username_or_email: str, password: str) -> dict:
                 "email":    row["email"],
             }
         }
+
     except Exception as e:
-        logger.error(f"login_user error: {e}")
+        logger.error(f"login_user unexpected error for '{username_or_email}': {e}")
         return {"success": False, "error": "Login failed. Please try again."}
+
     finally:
         conn.close()
 
@@ -213,7 +229,12 @@ def get_user_by_id(user_id: int):
                 (user_id,)
             )
             row = cur.fetchone()
+        if not row:
+            logger.warning(f"get_user_by_id — no user found for id: {user_id}")
         return dict(row) if row else None
+    except Exception as e:
+        logger.error(f"get_user_by_id error for id {user_id}: {e}")
+        return None
     finally:
         conn.close()
 
@@ -227,6 +248,7 @@ def login_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
         if "user_id" not in session:
+            logger.warning(f"Unauthorized access attempt to protected route")
             return jsonify({"success": False, "error": "Authentication required"}), 401
         return f(*args, **kwargs)
     return decorated
