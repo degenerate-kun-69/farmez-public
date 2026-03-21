@@ -73,7 +73,7 @@ Add these critical styles:
 ```css
 /* Modern Agricultural UI */
 :root {
-    --primary-green: #2ecc71;
+    --primary-green: #2ecc71;   
     --dark-green: #27ae60;
     --bg-color: #f5f7fa;
     --text-dark: #2c3e50;

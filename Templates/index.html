@@ -3,35 +3,139 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AgriAdvisor — Agricultural Intelligence</title>
+  <title>FarmEZ — Smart Agricultural Advisor</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:ital,wght@0,400;0,500;1,400&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
-
-  <link rel="stylesheet" href="../Static/chat.css">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../Static/chat.css" />
 </head>
 <body>
 
-<!-- ================================================================
-     AUTH OVERLAY
-================================================================ -->
-<div id="auth-overlay">
+<!-- APP SHELL — always in DOM, blurred behind auth overlay -->
+<div id="app-shell">
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <div class="logo-row">
+        <div class="logo">
+          <div class="logo-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/><path d="M12 6v6l4 2"/></svg>
+          </div>
+          Farm<span>EZ</span>
+        </div>
+        <div class="user-chip">
+          <div class="user-chip-avatar" id="user-avatar-letter">?</div>
+          <span id="user-display-name">User</span>
+        </div>
+      </div>
+      <button class="new-chat-btn" onclick="newChat()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        New Chat
+      </button>
+    </div>
+
+    <div class="sidebar-section-label">Recent</div>
+    <div class="chat-history-list">
+      <ul class="chat-list" id="chat-list"></ul>
+    </div>
+
+    <div class="sidebar-footer">
+      <button class="sidebar-footer-btn" onclick="showSensorModal()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg>
+        Sensor Readings
+      </button>
+      <button class="sidebar-footer-btn" onclick="getRecommendation()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+        Quick Recommendation
+      </button>
+      <button class="sidebar-footer-btn danger" onclick="handleLogout()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        Sign Out
+      </button>
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <div class="top-bar">
+      <div class="model-badge">
+        <div class="model-dot"></div>
+        <span id="model-label">gpt-oss:20b</span>
+      </div>
+      <div class="sensor-strip">
+        <span class="sensor-item">🌡 <span class="sensor-value" id="s-temp">--</span>°C</span>
+        <span class="sensor-item">💧 <span class="sensor-value" id="s-hum">--</span>%</span>
+        <span class="sensor-item">🌊 <span class="sensor-value" id="s-mois">--</span>%</span>
+        <span class="sensor-item">🌾 <span class="sensor-value" id="s-crop">--</span></span>
+      </div>
+    </div>
+
+    <div class="chat-viewport" id="chat-viewport">
+      <div class="chat-inner" id="chat-inner">
+        <div class="empty-state" id="empty-state">
+          <div class="empty-icon">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/><path d="M12 6v6l4 2"/></svg>
+          </div>
+          <div class="empty-title">What can I help with?</div>
+          <div class="empty-sub">Ask about fertilizers, soil health, crop stages, or get real-time sensor insights.</div>
+          <div class="quick-prompts">
+            <button class="quick-prompt-btn" onclick="quickSend('What fertilizer should I use for my current crop and soil conditions?')">
+              <span class="quick-prompt-label">Fertilizer</span>Recommend fertilizer for current conditions
+            </button>
+            <button class="quick-prompt-btn" onclick="quickSend('What are the current sensor readings and what do they mean for my farm?')">
+              <span class="quick-prompt-label">Sensor</span>Interpret my sensor readings
+            </button>
+            <button class="quick-prompt-btn" onclick="quickSend('When is the best time to apply fertilizer this week?')">
+              <span class="quick-prompt-label">Timing</span>Best time to apply fertilizer
+            </button>
+            <button class="quick-prompt-btn" onclick="quickSend('What are sustainable farming practices to reduce environmental impact?')">
+              <span class="quick-prompt-label">Eco</span>Sustainable farming practices
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="input-dock">
+      <div class="input-container">
+        <div class="input-box">
+          <textarea id="prompt" placeholder="Ask FarmEZ anything about your farm…" rows="1"
+            onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
+          <div class="input-actions">
+            <button class="icon-btn" id="audio-btn" onclick="startRecording()" title="Voice input">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            </button>
+            <button class="send-btn" id="send-btn" onclick="sendMessage()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="input-hint">FarmEZ · Enter to send &nbsp;·&nbsp; Shift+Enter for new line</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- AUTH OVERLAY — blurs app-shell behind it -->
+<div id="auth-overlay" class="active">
   <div class="auth-card">
     <div class="auth-logo">
-      <div class="auth-logo-icon">🌾</div>
-      <div class="auth-logo-text">Agri<span>Advisor</span></div>
+      <div class="auth-logo-icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/><path d="M12 6v6l4 2"/></svg>
+      </div>
+      <div>
+        <div class="auth-logo-text">Farm<span>EZ</span></div>
+        <div class="auth-logo-sub">Smart Agricultural Advisor</div>
+      </div>
     </div>
 
     <div class="auth-tabs">
-      <button class="auth-tab active" onclick="switchTab('login')">Sign In</button>
-      <button class="auth-tab" onclick="switchTab('register')">Create Account</button>
+      <button class="auth-tab active" id="tab-login" onclick="switchTab('login')">Sign In</button>
+      <button class="auth-tab" id="tab-register" onclick="switchTab('register')">Create Account</button>
     </div>
 
-    <!-- Login -->
     <form id="login-form" class="auth-form" onsubmit="handleLogin(event)">
       <div class="field-group">
         <label class="field-label">Username or Email</label>
-        <input class="field-input" id="login-id" type="text" placeholder="farmer@example.com" autocomplete="username" required />
+        <input class="field-input" id="login-id" type="text" placeholder="your@email.com" autocomplete="username" required />
       </div>
       <div class="field-group">
         <label class="field-label">Password</label>
@@ -41,15 +145,14 @@
       <button class="auth-btn" type="submit" id="login-btn">Sign In</button>
     </form>
 
-    <!-- Register -->
     <form id="register-form" class="auth-form" style="display:none" onsubmit="handleRegister(event)">
       <div class="field-group">
         <label class="field-label">Username</label>
-        <input class="field-input" id="reg-username" type="text" placeholder="farmerdeep" autocomplete="username" required />
+        <input class="field-input" id="reg-username" type="text" placeholder="farmername" autocomplete="username" required />
       </div>
       <div class="field-group">
         <label class="field-label">Email</label>
-        <input class="field-input" id="reg-email" type="email" placeholder="deep@farm.com" autocomplete="email" required />
+        <input class="field-input" id="reg-email" type="email" placeholder="you@farm.com" autocomplete="email" required />
       </div>
       <div class="field-group">
         <label class="field-label">Password</label>
@@ -61,150 +164,27 @@
   </div>
 </div>
 
-<!-- ================================================================
-     APP SHELL
-================================================================ -->
-<div id="app-shell">
-  <!-- Sidebar -->
-  <aside class="sidebar">
-    <div class="sidebar-header">
-      <div class="logo-row">
-        <div class="logo">
-          <div class="logo-icon">🌾</div>
-          Agri<span>Advisor</span>
-        </div>
-        <div class="user-chip" id="user-chip">
-          <div class="user-chip-avatar" id="user-avatar-letter">?</div>
-          <span id="user-display-name">User</span>
-        </div>
-      </div>
-      <button class="new-chat-btn" onclick="newChat()">
-        <span>✦</span> New Conversation
-      </button>
-    </div>
-
-    <div class="sidebar-section-label">Recent chats</div>
-    <div class="chat-history-list">
-      <ul class="chat-list" id="chat-list" style="list-style:none; padding:0; margin:0;"></ul>
-    </div>
-
-    <div class="sidebar-footer">
-      <button class="sidebar-footer-btn" onclick="showSensorModal()">
-        <span class="btn-icon">📡</span> Sensor Readings
-      </button>
-      <button class="sidebar-footer-btn" onclick="getRecommendation()">
-        <span class="btn-icon">✅</span> Quick Recommendation
-      </button>
-      <button class="sidebar-footer-btn danger" onclick="handleLogout()">
-        <span class="btn-icon">→</span> Sign Out
-      </button>
-    </div>
-  </aside>
-
-  <!-- Main -->
-  <div class="main-area">
-    <div class="top-bar">
-      <div class="model-badge">
-        <div class="model-dot"></div>
-        <span id="model-label">gpt-oss:20b</span>
-      </div>
-      <div class="sensor-strip" id="sensor-strip">
-        <span>🌡️ <span class="sensor-value" id="s-temp">--</span>°C</span>
-        <span>💧 <span class="sensor-value" id="s-hum">--</span>%</span>
-        <span>🌊 <span class="sensor-value" id="s-mois">--</span>%</span>
-        <span>🌾 <span class="sensor-value" id="s-crop">--</span></span>
-      </div>
-    </div>
-
-    <div class="chat-viewport" id="chat-viewport">
-      <div class="chat-inner" id="chat-inner">
-        <!-- empty state -->
-        <div class="empty-state" id="empty-state">
-          <div class="empty-icon">🌱</div>
-          <div class="empty-title">How can I <em>help</em> today?</div>
-          <div class="empty-sub">Ask me about fertilizers, weather, soil health, crop stages, or anything about your farm.</div>
-          <div class="quick-prompts">
-            <button class="quick-prompt-btn" onclick="quickSend('What fertilizer should I use for my current crop and soil conditions?')">
-              <span class="quick-prompt-label">Fertilizer</span>
-              Recommend fertilizer for current conditions
-            </button>
-            <button class="quick-prompt-btn" onclick="quickSend('What are the current sensor readings and what do they mean for my farm?')">
-              <span class="quick-prompt-label">Sensor Data</span>
-              Interpret my sensor readings
-            </button>
-            <button class="quick-prompt-btn" onclick="quickSend('When is the best time to apply fertilizer this week?')">
-              <span class="quick-prompt-label">Timing</span>
-              Best time to apply fertilizer
-            </button>
-            <button class="quick-prompt-btn" onclick="quickSend('What are sustainable farming practices to reduce environmental impact?')">
-              <span class="quick-prompt-label">Sustainability</span>
-              Sustainable farming practices
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="input-dock">
-      <div class="input-container">
-        <div class="input-box">
-          <textarea id="prompt" placeholder="Ask about fertilizers, weather, your crop…" rows="1"
-            onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
-          <div class="input-actions">
-            <button class="icon-btn" id="audio-btn" onclick="startRecording()" title="Voice input">🎤</button>
-            <button class="send-btn" id="send-btn" onclick="sendMessage()" title="Send">▶</button>
-          </div>
-        </div>
-        <div class="input-hint">AgriAdvisor uses real-time sensor data · Press Enter to send</div>
-      </div>
-    </div>
-  </div>
-</div>
-
 <!-- Sensor Modal -->
 <div class="modal-overlay" id="sensor-modal-overlay" onclick="closeSensorModal(event)">
   <div class="sensor-modal">
-    <div class="modal-title">
-      📡 Live Sensor Readings
-      <button class="modal-close" onclick="closeSensorModalBtn()">✕</button>
+    <div class="modal-header">
+      <div class="modal-title">Live Sensor Readings</div>
+      <button class="modal-close" onclick="closeSensorModalBtn()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
-    <div class="sensor-grid" id="sensor-grid">
-      <div class="sensor-card">
-        <div class="sensor-card-label">Temperature</div>
-        <div class="sensor-card-value" id="m-temp">--</div>
-        <div class="sensor-card-unit">°C</div>
-      </div>
-      <div class="sensor-card">
-        <div class="sensor-card-label">Humidity</div>
-        <div class="sensor-card-value" id="m-hum">--</div>
-        <div class="sensor-card-unit">%</div>
-      </div>
-      <div class="sensor-card">
-        <div class="sensor-card-label">Soil Moisture</div>
-        <div class="sensor-card-value" id="m-mois">--</div>
-        <div class="sensor-card-unit">%</div>
-      </div>
-      <div class="sensor-card">
-        <div class="sensor-card-label">Soil Type</div>
-        <div class="sensor-card-value" id="m-soil" style="font-size:15px;">--</div>
-        <div class="sensor-card-unit">&nbsp;</div>
-      </div>
-      <div class="sensor-card">
-        <div class="sensor-card-label">Crop Type</div>
-        <div class="sensor-card-value" id="m-crop" style="font-size:15px;">--</div>
-        <div class="sensor-card-unit">&nbsp;</div>
-      </div>
-      <div class="sensor-card">
-        <div class="sensor-card-label">Battery</div>
-        <div class="sensor-card-value" id="m-bat">--</div>
-        <div class="sensor-card-unit">%</div>
-      </div>
+    <div class="sensor-grid">
+      <div class="sensor-card"><div class="sensor-card-label">Temperature</div><div class="sensor-card-value" id="m-temp">--</div><div class="sensor-card-unit">°C</div></div>
+      <div class="sensor-card"><div class="sensor-card-label">Humidity</div><div class="sensor-card-value" id="m-hum">--</div><div class="sensor-card-unit">%</div></div>
+      <div class="sensor-card"><div class="sensor-card-label">Soil Moisture</div><div class="sensor-card-value" id="m-mois">--</div><div class="sensor-card-unit">%</div></div>
+      <div class="sensor-card"><div class="sensor-card-label">Soil Type</div><div class="sensor-card-value" id="m-soil" style="font-size:14px">--</div><div class="sensor-card-unit">&nbsp;</div></div>
+      <div class="sensor-card"><div class="sensor-card-label">Crop Type</div><div class="sensor-card-value" id="m-crop" style="font-size:14px">--</div><div class="sensor-card-unit">&nbsp;</div></div>
+      <div class="sensor-card"><div class="sensor-card-label">Battery</div><div class="sensor-card-value" id="m-bat">--</div><div class="sensor-card-unit">%</div></div>
     </div>
   </div>
 </div>
 
 <audio id="audio-preview" style="display:none"></audio>
-
 <script src="../JS/chat.js"></script>
 </body>
 </html>
