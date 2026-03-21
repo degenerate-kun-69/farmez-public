@@ -19,6 +19,8 @@ import os
 import sys
 import json
 import importlib.util
+from dotenv import load_dotenv
+load_dotenv() 
 from flask import Flask, request, jsonify, render_template, send_from_directory
 from flask_cors import CORS
 from typing import Dict, Any
@@ -59,12 +61,18 @@ from langchain_core.messages import HumanMessage
 # ============================================================================
 # CONFIGURATION
 # ============================================================================
-
+from auth import init_db, login_required, get_current_user
+from auth_routes import register_auth_routes
 # Flask configuration
 app = Flask(__name__, 
             static_folder='Static',
             template_folder='Templates')
-CORS(app)  # Enable CORS for all routes
+
+
+# NEW
+app.secret_key = os.environ.get("SECRET_KEY", "agri-advisor-secret-key-change-me-2024")
+CORS(app, supports_credentials=True)
+register_auth_routes(app)
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -150,6 +158,7 @@ def health_check():
     })
 
 @app.route('/api/sensor', methods=['GET'])
+@login_required
 def get_sensor_data():
     """Get current sensor readings."""
     try:
@@ -168,6 +177,7 @@ def get_sensor_data():
         }), 500
 
 @app.route('/api/recommendation', methods=['GET', 'POST'])
+@login_required
 def get_recommendation():
     """Get fertilizer recommendation based on current or custom parameters."""
     try:
@@ -224,6 +234,7 @@ def get_recommendation():
         }), 500
 
 @app.route('/api/chat', methods=['POST'])
+@login_required
 def chat():
     """
     Chat with the agricultural advisor agent.
@@ -289,6 +300,7 @@ def chat():
         }), 500
 
 @app.route('/api/crops', methods=['GET'])
+@login_required
 def get_crops():
     """Get list of all available crop types."""
     try:
@@ -306,6 +318,7 @@ def get_crops():
         }), 500
 
 @app.route('/api/fertilizers', methods=['GET'])
+@login_required
 def get_fertilizers():
     """Get list of all available fertilizers with NPK composition."""
     try:
@@ -332,6 +345,7 @@ def get_fertilizers():
         }), 500
 
 @app.route('/api/advisory', methods=['POST'])
+@login_required
 def fertilizer_advisory():
     """
     Run the full fertilizer advisory pipeline.
@@ -374,6 +388,7 @@ def fertilizer_advisory():
 
 
 @app.route('/api/history/<session_id>', methods=['GET'])
+@login_required
 def get_history(session_id):
     """Get conversation history for a session."""
     try:
@@ -391,6 +406,7 @@ def get_history(session_id):
         }), 500
 
 @app.route('/api/transcribe', methods=['POST'])
+
 def transcribe_audio():
     """
     Transcribe audio to text using speech recognition.
@@ -527,6 +543,11 @@ def internal_error(error):
 if __name__ == '__main__':
     import os
     import socket
+
+    try:
+        init_db()
+    except Exception as e:
+        print(f"✗ Database init failed: {e}")
     
     # HTTPS/SSL disabled - running in HTTP mode only
     # # Check if SSL certificates exist

@@ -2,7 +2,7 @@
 ║                                                                              ║
 ║              🌾 AGRICULTURAL ADVISORY SYSTEM - PROJECT OVERVIEW 🌾           ║
 ║                                                                              ║
-║                  LangChain V1.0 + Ollama + ROCm + Voice I/O                 ║
+║                  LangChain V1.0 + Ollama + ROCm + Voice I/O                  ║
 ║                                                                              ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
 

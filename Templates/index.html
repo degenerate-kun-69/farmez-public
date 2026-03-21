@@ -1,26 +1,210 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Chat App</title>
-    <link rel="stylesheet" href="../Static/styles.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgriAdvisor — Agricultural Intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:ital,wght@0,400;0,500;1,400&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="../Static/chat.css">
 </head>
 <body>
-    <div class="sidebar">
-        <button class="new-chat" onclick="newChat()">+ New Chat</button>
-        <h2>Chat History</h2>
-        <ul class="chat-history" id="chat-history"></ul>
+
+<!-- ================================================================
+     AUTH OVERLAY
+================================================================ -->
+<div id="auth-overlay">
+  <div class="auth-card">
+    <div class="auth-logo">
+      <div class="auth-logo-icon">🌾</div>
+      <div class="auth-logo-text">Agri<span>Advisor</span></div>
     </div>
-    <div class="main">
-        <div class="chat-area" id="chat-area"></div>
-        <div class="input-area">
-            <input type="text" id="prompt" placeholder="Type your message..." onkeypress="handleKeyPress(event)">
-            <button id="audio-btn" onclick="startRecording()">🎤</button>
-            <button id="send-btn" onclick="sendMessage()">Send</button>
-            <audio id="audio-preview" controls autoplay style="display: none;"></audio>
+
+    <div class="auth-tabs">
+      <button class="auth-tab active" onclick="switchTab('login')">Sign In</button>
+      <button class="auth-tab" onclick="switchTab('register')">Create Account</button>
+    </div>
+
+    <!-- Login -->
+    <form id="login-form" class="auth-form" onsubmit="handleLogin(event)">
+      <div class="field-group">
+        <label class="field-label">Username or Email</label>
+        <input class="field-input" id="login-id" type="text" placeholder="farmer@example.com" autocomplete="username" required />
+      </div>
+      <div class="field-group">
+        <label class="field-label">Password</label>
+        <input class="field-input" id="login-password" type="password" placeholder="••••••••" autocomplete="current-password" required />
+      </div>
+      <div class="auth-error" id="login-error"></div>
+      <button class="auth-btn" type="submit" id="login-btn">Sign In</button>
+    </form>
+
+    <!-- Register -->
+    <form id="register-form" class="auth-form" style="display:none" onsubmit="handleRegister(event)">
+      <div class="field-group">
+        <label class="field-label">Username</label>
+        <input class="field-input" id="reg-username" type="text" placeholder="farmerdeep" autocomplete="username" required />
+      </div>
+      <div class="field-group">
+        <label class="field-label">Email</label>
+        <input class="field-input" id="reg-email" type="email" placeholder="deep@farm.com" autocomplete="email" required />
+      </div>
+      <div class="field-group">
+        <label class="field-label">Password</label>
+        <input class="field-input" id="reg-password" type="password" placeholder="min. 6 characters" autocomplete="new-password" required />
+      </div>
+      <div class="auth-error" id="register-error"></div>
+      <button class="auth-btn" type="submit" id="register-btn">Create Account</button>
+    </form>
+  </div>
+</div>
+
+<!-- ================================================================
+     APP SHELL
+================================================================ -->
+<div id="app-shell">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <div class="logo-row">
+        <div class="logo">
+          <div class="logo-icon">🌾</div>
+          Agri<span>Advisor</span>
         </div>
+        <div class="user-chip" id="user-chip">
+          <div class="user-chip-avatar" id="user-avatar-letter">?</div>
+          <span id="user-display-name">User</span>
+        </div>
+      </div>
+      <button class="new-chat-btn" onclick="newChat()">
+        <span>✦</span> New Conversation
+      </button>
     </div>
-    <script src="../JS/script.js"></script>
+
+    <div class="sidebar-section-label">Recent chats</div>
+    <div class="chat-history-list">
+      <ul class="chat-list" id="chat-list" style="list-style:none; padding:0; margin:0;"></ul>
+    </div>
+
+    <div class="sidebar-footer">
+      <button class="sidebar-footer-btn" onclick="showSensorModal()">
+        <span class="btn-icon">📡</span> Sensor Readings
+      </button>
+      <button class="sidebar-footer-btn" onclick="getRecommendation()">
+        <span class="btn-icon">✅</span> Quick Recommendation
+      </button>
+      <button class="sidebar-footer-btn danger" onclick="handleLogout()">
+        <span class="btn-icon">→</span> Sign Out
+      </button>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <div class="main-area">
+    <div class="top-bar">
+      <div class="model-badge">
+        <div class="model-dot"></div>
+        <span id="model-label">gpt-oss:20b</span>
+      </div>
+      <div class="sensor-strip" id="sensor-strip">
+        <span>🌡️ <span class="sensor-value" id="s-temp">--</span>°C</span>
+        <span>💧 <span class="sensor-value" id="s-hum">--</span>%</span>
+        <span>🌊 <span class="sensor-value" id="s-mois">--</span>%</span>
+        <span>🌾 <span class="sensor-value" id="s-crop">--</span></span>
+      </div>
+    </div>
+
+    <div class="chat-viewport" id="chat-viewport">
+      <div class="chat-inner" id="chat-inner">
+        <!-- empty state -->
+        <div class="empty-state" id="empty-state">
+          <div class="empty-icon">🌱</div>
+          <div class="empty-title">How can I <em>help</em> today?</div>
+          <div class="empty-sub">Ask me about fertilizers, weather, soil health, crop stages, or anything about your farm.</div>
+          <div class="quick-prompts">
+            <button class="quick-prompt-btn" onclick="quickSend('What fertilizer should I use for my current crop and soil conditions?')">
+              <span class="quick-prompt-label">Fertilizer</span>
+              Recommend fertilizer for current conditions
+            </button>
+            <button class="quick-prompt-btn" onclick="quickSend('What are the current sensor readings and what do they mean for my farm?')">
+              <span class="quick-prompt-label">Sensor Data</span>
+              Interpret my sensor readings
+            </button>
+            <button class="quick-prompt-btn" onclick="quickSend('When is the best time to apply fertilizer this week?')">
+              <span class="quick-prompt-label">Timing</span>
+              Best time to apply fertilizer
+            </button>
+            <button class="quick-prompt-btn" onclick="quickSend('What are sustainable farming practices to reduce environmental impact?')">
+              <span class="quick-prompt-label">Sustainability</span>
+              Sustainable farming practices
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="input-dock">
+      <div class="input-container">
+        <div class="input-box">
+          <textarea id="prompt" placeholder="Ask about fertilizers, weather, your crop…" rows="1"
+            onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
+          <div class="input-actions">
+            <button class="icon-btn" id="audio-btn" onclick="startRecording()" title="Voice input">🎤</button>
+            <button class="send-btn" id="send-btn" onclick="sendMessage()" title="Send">▶</button>
+          </div>
+        </div>
+        <div class="input-hint">AgriAdvisor uses real-time sensor data · Press Enter to send</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Sensor Modal -->
+<div class="modal-overlay" id="sensor-modal-overlay" onclick="closeSensorModal(event)">
+  <div class="sensor-modal">
+    <div class="modal-title">
+      📡 Live Sensor Readings
+      <button class="modal-close" onclick="closeSensorModalBtn()">✕</button>
+    </div>
+    <div class="sensor-grid" id="sensor-grid">
+      <div class="sensor-card">
+        <div class="sensor-card-label">Temperature</div>
+        <div class="sensor-card-value" id="m-temp">--</div>
+        <div class="sensor-card-unit">°C</div>
+      </div>
+      <div class="sensor-card">
+        <div class="sensor-card-label">Humidity</div>
+        <div class="sensor-card-value" id="m-hum">--</div>
+        <div class="sensor-card-unit">%</div>
+      </div>
+      <div class="sensor-card">
+        <div class="sensor-card-label">Soil Moisture</div>
+        <div class="sensor-card-value" id="m-mois">--</div>
+        <div class="sensor-card-unit">%</div>
+      </div>
+      <div class="sensor-card">
+        <div class="sensor-card-label">Soil Type</div>
+        <div class="sensor-card-value" id="m-soil" style="font-size:15px;">--</div>
+        <div class="sensor-card-unit">&nbsp;</div>
+      </div>
+      <div class="sensor-card">
+        <div class="sensor-card-label">Crop Type</div>
+        <div class="sensor-card-value" id="m-crop" style="font-size:15px;">--</div>
+        <div class="sensor-card-unit">&nbsp;</div>
+      </div>
+      <div class="sensor-card">
+        <div class="sensor-card-label">Battery</div>
+        <div class="sensor-card-value" id="m-bat">--</div>
+        <div class="sensor-card-unit">%</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<audio id="audio-preview" style="display:none"></audio>
+
+<script src="../JS/chat.js"></script>
 </body>
 </html>

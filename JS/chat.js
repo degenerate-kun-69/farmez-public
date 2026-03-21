@@ -1,0 +1,456 @@
+/* ================================================================
+   STATE
+================================================================ */
+const API = window.location.origin;
+let sessionId = 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2,9);
+let currentUser = null;
+let chats = {};
+let currentChatId = null;
+let currentMessages = [];
+let mediaRecorder, audioChunks = [], isRecording = false;
+let sensorPollInterval = null;
+
+/* ================================================================
+   AUTH
+================================================================ */
+function switchTab(tab) {
+  document.querySelectorAll('.auth-tab').forEach((t, i) => {
+    t.classList.toggle('active', (i === 0 && tab === 'login') || (i === 1 && tab === 'register'));
+  });
+  document.getElementById('login-form').style.display   = tab === 'login'    ? 'flex' : 'none';
+  document.getElementById('register-form').style.display = tab === 'register' ? 'flex' : 'none';
+}
+
+function showAuthError(formName, msg) {
+  const el = document.getElementById(formName + '-error');
+  el.textContent = msg; el.classList.add('show');
+}
+function clearAuthError(formName) {
+  document.getElementById(formName + '-error').classList.remove('show');
+}
+
+async function handleLogin(e) {
+  e.preventDefault();
+  clearAuthError('login');
+  const btn = document.getElementById('login-btn');
+  btn.disabled = true; btn.textContent = 'Signing in…';
+  const id = document.getElementById('login-id').value.trim();
+  const pw = document.getElementById('login-password').value;
+  try {
+    const res = await fetch(`${API}/api/auth/login`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({username_or_email: id, password: pw})
+    });
+    const data = await res.json();
+    if (data.success) { currentUser = data.user; enterApp(); }
+    else showAuthError('login', data.error || 'Login failed.');
+  } catch(err) { showAuthError('login', 'Cannot reach server.'); }
+  btn.disabled = false; btn.textContent = 'Sign In';
+}
+
+async function handleRegister(e) {
+  e.preventDefault();
+  clearAuthError('register');
+  const btn = document.getElementById('register-btn');
+  btn.disabled = true; btn.textContent = 'Creating…';
+  const username = document.getElementById('reg-username').value.trim();
+  const email    = document.getElementById('reg-email').value.trim();
+  const password = document.getElementById('reg-password').value;
+  try {
+    const res = await fetch(`${API}/api/auth/register`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({username, email, password})
+    });
+    const data = await res.json();
+    if (data.success) {
+      // Auto-login after register
+      const loginRes = await fetch(`${API}/api/auth/login`, {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({username_or_email: username, password})
+      });
+      const loginData = await loginRes.json();
+      if (loginData.success) { currentUser = loginData.user; enterApp(); }
+    } else showAuthError('register', data.error || 'Registration failed.');
+  } catch(err) { showAuthError('register', 'Cannot reach server.'); }
+  btn.disabled = false; btn.textContent = 'Create Account';
+}
+
+async function handleLogout() {
+  try { await fetch(`${API}/api/auth/logout`, {method:'POST'}); } catch(e) {}
+  currentUser = null;
+  document.getElementById('app-shell').classList.remove('visible');
+  document.getElementById('auth-overlay').style.display = 'flex';
+  if (sensorPollInterval) clearInterval(sensorPollInterval);
+}
+
+function enterApp() {
+  document.getElementById('auth-overlay').style.display = 'none';
+  document.getElementById('app-shell').classList.add('visible');
+  // Set user info
+  const initial = (currentUser.username || '?')[0].toUpperCase();
+  document.getElementById('user-avatar-letter').textContent = initial;
+  document.getElementById('user-display-name').textContent = currentUser.username || 'User';
+  // Start sensor polling
+  fetchSensor();
+  sensorPollInterval = setInterval(fetchSensor, 60000);
+  newChat();
+}
+
+// Check session on page load
+async function checkSession() {
+  try {
+    const res = await fetch(`${API}/api/auth/me`);
+    const data = await res.json();
+    if (data.success && data.user) {
+      currentUser = data.user; enterApp();
+    }
+  } catch(e) { /* not logged in */ }
+}
+
+/* ================================================================
+   SENSOR
+================================================================ */
+async function fetchSensor() {
+  try {
+    const res = await fetch(`${API}/api/sensor`);
+    const d = await res.json();
+    if (d.success && d.data) {
+      const s = d.data;
+      const temp = s.temperature?.toFixed(1) || '--';
+      const hum  = s.humidity?.toFixed(1)    || '--';
+      const mois = s.moisture?.toFixed(1)    || '--';
+      // Top bar
+      document.getElementById('s-temp').textContent = temp;
+      document.getElementById('s-hum').textContent  = hum;
+      document.getElementById('s-mois').textContent = mois;
+      document.getElementById('s-crop').textContent = s.crop_type || '--';
+      // Modal
+      document.getElementById('m-temp').textContent = temp;
+      document.getElementById('m-hum').textContent  = hum;
+      document.getElementById('m-mois').textContent = mois;
+      document.getElementById('m-soil').textContent = s.soil_type || '--';
+      document.getElementById('m-crop').textContent = s.crop_type || '--';
+      document.getElementById('m-bat').textContent  = s.battery_level || '--';
+    }
+  } catch(e) {}
+}
+
+function showSensorModal() {
+  fetchSensor();
+  document.getElementById('sensor-modal-overlay').classList.add('show');
+}
+function closeSensorModalBtn() {
+  document.getElementById('sensor-modal-overlay').classList.remove('show');
+}
+function closeSensorModal(e) {
+  if (e.target === document.getElementById('sensor-modal-overlay')) closeSensorModalBtn();
+}
+
+/* ================================================================
+   CHAT
+================================================================ */
+function newChat() {
+  currentChatId = 'chat_' + Date.now();
+  currentMessages = [];
+  chats[currentChatId] = { title: 'New Chat', messages: [] };
+  sessionId = 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2,9);
+  document.getElementById('chat-inner').innerHTML = buildEmptyState();
+  updateChatList();
+}
+
+function buildEmptyState() {
+  return `<div class="empty-state" id="empty-state">
+    <div class="empty-icon">🌱</div>
+    <div class="empty-title">How can I <em>help</em> today?</div>
+    <div class="empty-sub">Ask me about fertilizers, weather, soil health, crop stages, or anything about your farm.</div>
+    <div class="quick-prompts">
+      <button class="quick-prompt-btn" onclick="quickSend('What fertilizer should I use for my current crop and soil conditions?')">
+        <span class="quick-prompt-label">Fertilizer</span>Recommend fertilizer for current conditions</button>
+      <button class="quick-prompt-btn" onclick="quickSend('What are the current sensor readings and what do they mean for my farm?')">
+        <span class="quick-prompt-label">Sensor</span>Interpret my sensor readings</button>
+      <button class="quick-prompt-btn" onclick="quickSend('When is the best time to apply fertilizer this week?')">
+        <span class="quick-prompt-label">Timing</span>Best time to apply fertilizer</button>
+      <button class="quick-prompt-btn" onclick="quickSend('What are sustainable farming practices to reduce environmental impact?')">
+        <span class="quick-prompt-label">Sustainability</span>Sustainable farming practices</button>
+    </div>
+  </div>`;
+}
+
+function quickSend(text) {
+  document.getElementById('prompt').value = text;
+  sendMessage();
+}
+
+function updateChatList() {
+  const ul = document.getElementById('chat-list');
+  ul.innerHTML = '';
+  Object.entries(chats).reverse().forEach(([id, chat]) => {
+    const li = document.createElement('li');
+    li.className = 'chat-history-item' + (id === currentChatId ? ' active' : '');
+    li.innerHTML = `<span class="chat-dot"></span>${escapeHtml(chat.title)}`;
+    li.onclick = () => loadChat(id);
+    ul.appendChild(li);
+  });
+}
+
+function loadChat(id) {
+  currentChatId = id;
+  currentMessages = chats[id].messages || [];
+  const inner = document.getElementById('chat-inner');
+  inner.innerHTML = '';
+  currentMessages.forEach(m => appendMessage(m.sender, m.content, false));
+  updateChatList();
+  scrollToBottom();
+}
+
+function appendMessage(sender, content, save = true) {
+  // Hide empty state
+  const empty = document.getElementById('empty-state');
+  if (empty) empty.remove();
+
+  const wrapper = document.createElement('div');
+  wrapper.className = `message-wrapper ${sender}`;
+
+  const avatar = document.createElement('div');
+  avatar.className = `msg-avatar ${sender === 'ai' ? 'ai' : 'user-av'}`;
+  avatar.textContent = sender === 'ai' ? '🌾' : (currentUser?.username?.[0]?.toUpperCase() || 'U');
+
+  const bubble = document.createElement('div');
+  bubble.className = `message-bubble ${sender === 'ai' ? 'ai' : 'user'}`;
+  bubble.innerHTML = sender === 'ai' ? renderMarkdown(content) : escapeHtml(content);
+
+  wrapper.appendChild(avatar);
+  wrapper.appendChild(bubble);
+  document.getElementById('chat-inner').appendChild(wrapper);
+
+  if (save) {
+    currentMessages.push({ sender, content });
+    if (chats[currentChatId]) {
+      chats[currentChatId].messages = currentMessages;
+      // Set title from first user message
+      if (currentMessages.filter(m => m.sender === 'user').length === 1 && sender === 'user') {
+        chats[currentChatId].title = content.slice(0, 40) + (content.length > 40 ? '…' : '');
+        updateChatList();
+      }
+    }
+  }
+  scrollToBottom();
+  return wrapper;
+}
+
+function addLoadingBubble() {
+  const empty = document.getElementById('empty-state');
+  if (empty) empty.remove();
+
+  const wrapper = document.createElement('div');
+  wrapper.className = 'message-wrapper ai';
+  wrapper.id = 'loading-bubble';
+
+  const avatar = document.createElement('div');
+  avatar.className = 'msg-avatar ai';
+  avatar.textContent = '🌾';
+
+  const bubble = document.createElement('div');
+  bubble.className = 'message-bubble ai';
+  bubble.innerHTML = `<div class="typing-indicator"><span></span><span></span><span></span></div>`;
+
+  wrapper.appendChild(avatar); wrapper.appendChild(bubble);
+  document.getElementById('chat-inner').appendChild(wrapper);
+  scrollToBottom();
+}
+
+function removeLoadingBubble() {
+  const b = document.getElementById('loading-bubble');
+  if (b) b.remove();
+}
+
+function scrollToBottom() {
+  const vp = document.getElementById('chat-viewport');
+  vp.scrollTop = vp.scrollHeight;
+}
+
+async function sendMessage() {
+  const ta = document.getElementById('prompt');
+  const text = ta.value.trim();
+  if (!text) return;
+  ta.value = ''; autoResize(ta);
+
+  appendMessage('user', text);
+  addLoadingBubble();
+
+  document.getElementById('send-btn').disabled = true;
+
+  try {
+    const res = await fetch(`${API}/api/chat`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ message: text, session_id: sessionId })
+    });
+    const data = await res.json();
+    removeLoadingBubble();
+    if (data.success) {
+      const reply = extractAIResponse(data.response);
+      appendMessage('ai', reply);
+    } else {
+      appendMessage('ai', '⚠️ Error: ' + (data.error || 'Something went wrong.'));
+    }
+  } catch(err) {
+    removeLoadingBubble();
+    appendMessage('ai', '⚠️ Cannot connect to server. Make sure Flask is running.');
+  }
+  document.getElementById('send-btn').disabled = false;
+}
+
+/* ================================================================
+   RECOMMENDATION SHORTCUT
+================================================================ */
+async function getRecommendation() {
+  if (!currentChatId) newChat();
+  quickSend('Give me a fertilizer recommendation based on my current sensor readings.');
+}
+
+/* ================================================================
+   VOICE
+================================================================ */
+async function startRecording() {
+  if (isRecording) { mediaRecorder?.stop(); return; }
+
+  if (!window.isSecureContext && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+    alert('Microphone requires HTTPS on network. Access via https:// or localhost.');
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    alert('Microphone not available in this browser/context.'); return;
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    mediaRecorder = new MediaRecorder(stream);
+    audioChunks = []; isRecording = true;
+    document.getElementById('audio-btn').classList.add('recording');
+    document.getElementById('audio-btn').textContent = '🔴';
+
+    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+    mediaRecorder.onstop = async () => {
+      isRecording = false;
+      stream.getTracks().forEach(t => t.stop());
+      document.getElementById('audio-btn').classList.remove('recording');
+      document.getElementById('audio-btn').textContent = '🎤';
+
+      const blob = new Blob(audioChunks, {type: 'audio/webm'});
+      addLoadingBubble();
+      try {
+        const fd = new FormData();
+        fd.append('audio', blob, 'rec.webm');
+        fd.append('language', 'en-IN');
+        const res = await fetch(`${API}/api/transcribe`, {method:'POST', body: fd});
+        const d = await res.json();
+        removeLoadingBubble();
+        if (d.success) {
+          appendMessage('user', '🎤 ' + d.text);
+          addLoadingBubble();
+          const cr = await fetch(`${API}/api/chat`, {
+            method: 'POST',
+            headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({message: d.text, session_id: sessionId})
+          });
+          const cd = await cr.json();
+          removeLoadingBubble();
+          if (cd.success) appendMessage('ai', extractAIResponse(cd.response));
+          else appendMessage('ai', '⚠️ ' + (cd.error || 'Chat error'));
+        } else {
+          appendMessage('ai', '⚠️ ' + (d.error || 'Could not transcribe audio'));
+        }
+      } catch(e) {
+        removeLoadingBubble();
+        appendMessage('ai', '⚠️ Audio transcription failed.');
+      }
+    };
+
+    mediaRecorder.start();
+    setTimeout(() => { if (isRecording) mediaRecorder.stop(); }, 10000);
+  } catch(e) {
+    alert('Microphone error: ' + e.message);
+    isRecording = false;
+    document.getElementById('audio-btn').classList.remove('recording');
+    document.getElementById('audio-btn').textContent = '🎤';
+  }
+}
+
+/* ================================================================
+   UTILITIES
+================================================================ */
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+}
+
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 160) + 'px';
+}
+
+function escapeHtml(s) {
+  if (!s) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// Extract final AI text from various response shapes
+function extractAIResponse(raw) {
+  if (!raw) return 'No response received.';
+  if (typeof raw === 'string') {
+    // Try to find AIMessage content
+    const m = raw.match(/AIMessage\([^)]*?content\s*=\s*['"`]([\s\S]*?)['"`]/);
+    if (m) return cleanEscapes(m[1]);
+    // Try content = '...'
+    const m2 = raw.match(/content\s*[:=]\s*['"`]([\s\S]{10,})['"`]/);
+    if (m2) return cleanEscapes(m2[1]);
+    return cleanEscapes(raw);
+  }
+  if (raw.messages && Array.isArray(raw.messages)) {
+    for (let i = raw.messages.length - 1; i >= 0; i--) {
+      const msg = raw.messages[i];
+      if (msg?.content) return cleanEscapes(String(msg.content));
+    }
+  }
+  if (typeof raw.response === 'string') return cleanEscapes(raw.response);
+  return JSON.stringify(raw);
+}
+
+function cleanEscapes(s) {
+  if (!s) return '';
+  return String(s).replace(/\\n/g,'\n').replace(/\\t/g,'\t').replace(/\\\\/g,'\\');
+}
+
+// Simple markdown renderer
+function renderMarkdown(text) {
+  if (!text) return '';
+  let s = escapeHtml(cleanEscapes(text));
+  // headings
+  s = s.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+  s = s.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+  s = s.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+  // bold & italic
+  s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  // code
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+  // hr
+  s = s.replace(/^---+$/gm, '<hr>');
+  // bullet list
+  s = s.replace(/^[•\-\*]\s+(.+)$/gm, '<li>$1</li>');
+  s = s.replace(/(<li>[\s\S]*?<\/li>)+/g, m => '<ul>' + m + '</ul>');
+  // numbered
+  s = s.replace(/^\d+\.\s+(.+)$/gm, '<li>$1</li>');
+  // newlines to <br> for non-block elements
+  s = s.replace(/\n{2,}/g, '</p><p>');
+  s = s.replace(/\n/g, '<br>');
+  return '<p>' + s + '</p>';
+}
+
+/* ================================================================
+   BOOT
+================================================================ */
+window.addEventListener('DOMContentLoaded', checkSession);
