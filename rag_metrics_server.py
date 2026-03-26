@@ -50,6 +50,7 @@ MODEL_NAME = os.environ.get("RAG_EVAL_MODEL", "ollama/gpt-oss:20b")
 DATASET_PATH = "data/fertilizer_dataset.csv"
 NPK_DATA_PATH = "data/fertilizer_npk_values.json"
 UPDATE_INTERVAL = 900
+CACHE_TTL_SECONDS = 60
 
 EVAL_PROMPTS = [
     {
@@ -73,6 +74,8 @@ EVAL_PROMPTS = [
         "ground_truth": "Combine weather data, fertilizer recommendation, and schedule into one grounded plan.",
     },
 ]
+
+_METRICS_CACHE: Dict[str, Any] = {"generated_at_ts": 0.0, "data": None}
 
 
 def _norm_words(text: str) -> List[str]:
@@ -118,11 +121,15 @@ def _collect_tool_values() -> Dict[str, str]:
 
     try:
         reading = sensor.get_reading()
+        crop_type = reading.get("crop_type", "unknown")
+        temperature = float(reading.get("temperature", 0.0) or 0.0)
+        humidity = float(reading.get("humidity", 0.0) or 0.0)
+        moisture = float(reading.get("moisture", 0.0) or 0.0)
         outputs["GetApplicationSchedule"] = f"""Fertilizer Application Schedule (Next 7 Days):
-• Crop: {reading['crop_type']}
-• Temperature: {reading['temperature']:.1f}°C
-• Humidity: {reading['humidity']:.1f}%
-• Soil Moisture: {reading['moisture']:.1f}%
+• Crop: {crop_type}
+• Temperature: {temperature:.1f}°C
+• Humidity: {humidity:.1f}%
+• Soil Moisture: {moisture:.1f}%
 • Best Time: Early morning (6-8 AM) or Late evening (4-6 PM)
 • Precautions: Avoid heavy rain, apply during cool hours, maintain waterbody buffer."""
     except Exception as exc:
@@ -146,7 +153,11 @@ def _call_model(question: str, context: str) -> Tuple[str, Dict[str, int], str]:
     messages = [
         {
             "role": "system",
-            "content": "You are evaluating RAG quality. Use only provided context and mention if data is unavailable.",
+            "content": (
+                "You are evaluating RAG quality. Use only provided context. "
+                "Prioritize factual accuracy, completeness, and grounded answers. "
+                "If data is unavailable in context, clearly say so."
+            ),
         },
         {
             "role": "user",
@@ -198,7 +209,7 @@ def _compute_ragas(rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, float]], 
                 ChatOpenAI(
                     base_url=f"{OLLAMA_BASE_URL}/v1",
                     api_key="ollama",
-                    model=MODEL_NAME.replace("ollama/", ""),
+                    model=MODEL_NAME.removeprefix("ollama/"),
                     temperature=0.0,
                 )
             )
@@ -220,7 +231,8 @@ def _compute_ragas(rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, float]], 
                 }
             )
         return out, "ok"
-    except Exception:
+    except Exception as exc:
+        app.logger.warning("RAGAS evaluation failed: %s", exc)
         return [], "ragas_error"
 
 
@@ -233,9 +245,14 @@ def evaluate_metrics() -> Dict[str, Any]:
         answer, usage, model_status = _call_model(item["question"], context)
 
         groundedness = _overlap_score(answer, context)
+        # Tool-value score estimates answer grounding in tool outputs.
+        # Higher means more answer content matches retrieved tool values.
+        # Unlike groundedness (full context overlap), this isolates contribution
+        # from tool-returned values only.
         tool_value = _safe_mean([_overlap_score(answer, txt) for txt in tool_outputs.values()])
         context_tokens = len(_norm_words(context))
-        hallucination_rate = max(0.0, 1.0 - groundedness)
+        # Approximation proxy: lower context overlap implies more ungrounded content.
+        hallucination_rate = 1.0 - groundedness
 
         rows.append(
             {
@@ -285,18 +302,32 @@ def evaluate_metrics() -> Dict[str, Any]:
     }
 
 
+def get_cached_metrics() -> Dict[str, Any]:
+    now_ts = datetime.now(timezone.utc).timestamp()
+    cached = _METRICS_CACHE.get("data")
+    generated_at_ts = float(_METRICS_CACHE.get("generated_at_ts", 0.0))
+
+    if cached is not None and (now_ts - generated_at_ts) < CACHE_TTL_SECONDS:
+        return cached
+
+    fresh = evaluate_metrics()
+    _METRICS_CACHE["data"] = fresh
+    _METRICS_CACHE["generated_at_ts"] = now_ts
+    return fresh
+
+
 def _quality_chart(data: Dict[str, Any]) -> bytes:
     summary = data["summary"]
     labels = [
-        "1-Hallucination",
+        "Non-Hallucination",
         "Tool Value",
         "Faithfulness",
-        "Ans Relevancy",
-        "Ctx Precision",
-        "Ctx Recall",
+        "Answer Relevancy",
+        "Context Precision",
+        "Context Recall",
     ]
     values = [
-        max(0.0, 1.0 - summary["avg_hallucination_rate"]),
+        1.0 - summary["avg_hallucination_rate"],
         summary["avg_tool_value_score"],
         summary["avg_faithfulness"],
         summary["avg_answer_relevancy"],
@@ -309,7 +340,7 @@ def _quality_chart(data: Dict[str, Any]) -> bytes:
     ax.set_ylim(0, 1)
     ax.set_ylabel("Score")
     ax.set_title("RAG Quality Metrics (RAGAS + standard)")
-    ax.tick_params(axis="x", rotation=20)
+    ax.tick_params(axis="x", labelrotation=20)
     fig.tight_layout()
 
     buf = io.BytesIO()
@@ -361,18 +392,18 @@ def index() -> str:
 
 @app.route("/metrics.json")
 def metrics_json() -> Response:
-    return jsonify(evaluate_metrics())
+    return jsonify(get_cached_metrics())
 
 
 @app.route("/metrics/quality.png")
 def metrics_quality_chart() -> Response:
-    image = _quality_chart(evaluate_metrics())
+    image = _quality_chart(get_cached_metrics())
     return Response(image, mimetype="image/png")
 
 
 @app.route("/metrics/tokens.png")
 def metrics_token_chart() -> Response:
-    image = _token_chart(evaluate_metrics())
+    image = _token_chart(get_cached_metrics())
     return Response(image, mimetype="image/png")
 
 
