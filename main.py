@@ -410,9 +410,14 @@ def create_agricultural_agent(
         tools=agent_tools,  # Use the tools created with specific instances
         prompt=system_prompt,
     )
-    from langchain.globals import set_verbose, set_debug
+    """from langchain.globals import set_verbose, set_debug
     set_verbose(True)
-    set_debug(True)
+    set_debug(True)"""
+    from langchain import globals
+    globals.set_verbose(True)
+    print(globals.get_verbose())
+    globals.set_debug(True)
+    print(globals.get_debug())
     return agent
 
 
