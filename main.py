@@ -413,7 +413,7 @@ def create_agricultural_agent(
     """from langchain.globals import set_verbose, set_debug
     set_verbose(True)
     set_debug(True)"""
-    from langchain import globals
+    from langchain_core import globals
     globals.set_verbose(True)
     print(globals.get_verbose())
     globals.set_debug(True)
