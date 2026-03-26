@@ -512,10 +512,24 @@ def chat_stream():
             try:
                 for chunk in agent.stream({"messages": history_messages}, stream_mode="messages"):
                     msg_obj = None
+                    msg_meta = {}
                     if isinstance(chunk, tuple) and chunk:
                         msg_obj = chunk[0]
+                        if len(chunk) > 1 and isinstance(chunk[1], dict):
+                            msg_meta = chunk[1]
                     else:
                         msg_obj = chunk
+
+                    # Only stream assistant natural-language text, never tool
+                    # calls/results or tool-node outputs.
+                    if msg_meta.get("langgraph_node") == "tools":
+                        continue
+                    if not isinstance(msg_obj, AIMessage):
+                        continue
+                    if getattr(msg_obj, "tool_calls", None):
+                        continue
+                    if getattr(msg_obj, "additional_kwargs", {}).get("tool_calls"):
+                        continue
 
                     text_piece = _extract_text_from_content(getattr(msg_obj, 'content', None))
                     if text_piece:
