@@ -495,7 +495,7 @@ def create_agricultural_agent(
         api_key="ollama",  # Ollama doesn't need a real key, but API requires something
         model=MODEL_NAME,
         temperature=0.7,  # Balanced creativity and consistency
-        max_tokens=4096,  # Context window size
+        max_tokens=512,  # Context window size (limited by hardware)
     )
 
     # Create system prompt optimized for agricultural advisory
