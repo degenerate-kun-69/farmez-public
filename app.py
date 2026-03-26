@@ -56,7 +56,7 @@ _fm_spec.loader.exec_module(_fm_module)
 fertilizer_orchestrate = _fm_module.orchestrate
 
 # Import LangChain components
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, AIMessage
 
 # ============================================================================
 # CONFIGURATION
@@ -261,16 +261,22 @@ def chat():
         if session_id not in conversation_history:
             conversation_history[session_id] = []
         
-        # Invoke agent with user message
+        # Invoke agent with full conversation history for proper RAG context
         logger.info(f"Processing message from session {session_id}: {user_message[:50]}...")
-        
-        response = agent.invoke({
-            "messages": [HumanMessage(content=user_message)]
-        })
-        
-        # Extract response text
-        if hasattr(response, 'messages') and len(response.messages) > 0:
-            agent_response = response.messages[-1].content
+
+        # Build message list: interleave stored history then append current query
+        history_messages = []
+        for exchange in conversation_history[session_id]:
+            history_messages.append(HumanMessage(content=exchange['user']))
+            history_messages.append(AIMessage(content=exchange['agent']))
+        history_messages.append(HumanMessage(content=user_message))
+
+        response = agent.invoke({"messages": history_messages})
+
+        # Extract response text (LangGraph returns a dict with a 'messages' list)
+        if isinstance(response, dict) and 'messages' in response and len(response['messages']) > 0:
+            last_msg = response['messages'][-1]
+            agent_response = last_msg.content if hasattr(last_msg, 'content') else str(last_msg)
         else:
             agent_response = str(response)
         
