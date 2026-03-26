@@ -27,9 +27,10 @@ import speech_recognition as sr
 import pyttsx3
 
 # LangChain V1.0 imports
+import asyncio
 from langchain_openai import ChatOpenAI
 from langgraph.prebuilt import create_react_agent
-from langchain_core.tools import Tool
+from langchain_core.tools import Tool, tool
 from langchain_core.prompts import (
     ChatPromptTemplate,
     MessagesPlaceholder,
@@ -155,37 +156,25 @@ npk_data = load_npk_composition(NPK_DATA_PATH)
 def create_tools(sensor_instance, dataset_instance, npk_data_instance):
     """
     Create LangChain tools with specific dataset/sensor instances.
-    This allows app.py to use its own instances instead of global ones.
+    Uses @tool decorator so the LLM receives proper JSON schemas and reliably
+    calls tools. This allows app.py to use its own instances instead of global ones.
     """
 
-    def get_weather_info(query: str = "") -> str:
-        """
-        Get current weather information from sensors.
-        This includes temperature, humidity, and soil moisture from real-time sensors.
-
-        Args:
-            query: Optional specific query about weather
-
-        Returns:
-            Weather information as formatted string
-        """
+    @tool
+    def GetWeatherInfo(query: str = "") -> str:
+        """Get REAL-TIME weather and environmental information from field sensors.
+        Returns current temperature, humidity, soil moisture, soil type, and crop type.
+        This data is updated every minute from actual sensor readings.
+        Call this first before giving any farming advice."""
         return get_weather_info_from_sensor(sensor_instance)
 
-    def get_fertilizer_recommendation(crop_type: str = "") -> str:
-        """
-        Get fertilizer recommendations based on current sensor readings.
-        Returns optimal fertilizer type and NPK amounts based on real conditions.
-
-        Args:
-            crop_type: Type of crop (optional, uses sensor reading if not specified)
-
-        Returns:
-            Fertilizer recommendations as formatted string
-        """
-        # If crop type is specified, update sensor reading
+    @tool
+    def GetFertilizerRecommendation(crop_type: str = "") -> str:
+        """Get specific fertilizer recommendations based on CURRENT SENSOR READINGS.
+        Returns the optimal fertilizer name (e.g., Urea, DAP, 14-35-14), NPK amounts,
+        application rates, and detailed NPK composition. Recommendations are matched
+        from 8000+ historical records. Optionally pass a crop type string as input."""
         if crop_type:
-            reading = sensor_instance.get_reading()
-            # We'll still use the sensor reading but can mention the query
             result = get_fertilizer_recommendation_from_data(
                 sensor_instance, dataset_instance, npk_data_instance
             )
@@ -195,24 +184,17 @@ def create_tools(sensor_instance, dataset_instance, npk_data_instance):
                     + result
                 )
             return result
-
         return get_fertilizer_recommendation_from_data(
             sensor_instance, dataset_instance, npk_data_instance
         )
 
-    def get_application_schedule(days_ahead: int = 7) -> str:
-        """
-        Get fertilizer application schedule for the upcoming days.
-        Provides timing recommendations based on current conditions.
-
-        Args:
-            days_ahead: Number of days to look ahead (default 7)
-
-        Returns:
-            Application schedule as formatted string
-        """
+    @tool
+    def GetApplicationSchedule(days_ahead: int = 7) -> str:
+        """Get fertilizer application schedule and timing recommendations.
+        Returns optimal application times (time of day), schedule for the next
+        7-40 days, weather-based precautions, and current condition assessment.
+        Pass the number of days to look ahead (default: 7)."""
         reading = sensor_instance.get_reading()
-
         return f"""Fertilizer Application Schedule (Next {days_ahead} Days):
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
@@ -246,17 +228,11 @@ def create_tools(sensor_instance, dataset_instance, npk_data_instance):
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
 
-    def get_environmental_impact_info(query: str = "") -> str:
-        """
-        Get information about environmental impact of fertilizer use
-        and best practices for sustainable farming.
-
-        Args:
-            query: Specific query about environmental practices
-
-        Returns:
-            Environmental impact information as formatted string
-        """
+    @tool
+    def GetEnvironmentalImpactInfo(query: str = "") -> str:
+        """Get information about the environmental impact of fertilizers and
+        sustainable farming practices. Includes buffer zone requirements,
+        runoff prevention, and eco-friendly application methods."""
         return """Environmental Impact Guidelines:
 
 Sustainable Practices:
@@ -275,71 +251,26 @@ Our recommendations are calculated to maximize yield while keeping
 environmental impact within safe limits.
 """
 
-    # Create LangChain tools
-    tools = [
-        Tool(
-            name="GetWeatherInfo",
-            func=get_weather_info,
-            description="""Use this tool to get REAL-TIME weather and environmental information from field sensors.
-            Returns: current temperature, humidity, soil moisture, soil type, and crop type.
-            This data is updated every minute from actual sensor readings.""",
-        ),
-        Tool(
-            name="GetFertilizerRecommendation",
-            func=get_fertilizer_recommendation,
-            description="""Use this tool to get specific fertilizer recommendations based on CURRENT SENSOR READINGS.
-            Returns: optimal fertilizer name (e.g., Urea, DAP, 14-35-14), NPK amounts, application rates,
-            and detailed NPK composition. Recommendations are matched from 8000+ historical records.
-            Optionally specify crop type as input.""",
-        ),
-        Tool(
-            name="GetApplicationSchedule",
-            func=get_application_schedule,
-            description="""Use this tool to get fertilizer application schedule and timing recommendations.
-            Returns: optimal application times (time of day), schedule for next 7-40 days,
-            weather-based precautions, and current condition assessment.""",
-        ),
-        Tool(
-            name="GetEnvironmentalImpactInfo",
-            func=get_environmental_impact_info,
-            description="""Use this tool to get information about environmental impact of fertilizers
-            and sustainable farming practices. Includes buffer zone requirements, runoff prevention,
-            and eco-friendly application methods.""",
-        ),
-    ]
-
-    return tools
+    return [GetWeatherInfo, GetFertilizerRecommendation, GetApplicationSchedule, GetEnvironmentalImpactInfo]
 
 
+
+@tool
 def get_weather_info(query: str = "") -> str:
-    """
-    Get current weather information from sensors.
-    This includes temperature, humidity, and soil moisture from real-time sensors.
-
-    Args:
-        query: Optional specific query about weather
-
-    Returns:
-        Weather information as formatted string
-    """
+    """Get REAL-TIME weather and environmental information from field sensors.
+    Returns current temperature, humidity, soil moisture, soil type, and crop type.
+    This data is updated every minute from actual sensor readings.
+    Call this first before giving any farming advice."""
     return get_weather_info_from_sensor(sensor)
 
 
+@tool
 def get_fertilizer_recommendation(crop_type: str = "") -> str:
-    """
-    Get fertilizer recommendations based on current sensor readings.
-    Returns optimal fertilizer type and NPK amounts based on real conditions.
-
-    Args:
-        crop_type: Type of crop (optional, uses sensor reading if not specified)
-
-    Returns:
-        Fertilizer recommendations as formatted string
-    """
-    # If crop type is specified, update sensor reading
+    """Get specific fertilizer recommendations based on CURRENT SENSOR READINGS.
+    Returns the optimal fertilizer name (e.g., Urea, DAP, 14-35-14), NPK amounts,
+    application rates, and detailed NPK composition. Recommendations are matched
+    from 8000+ historical records. Optionally pass a crop type string as input."""
     if crop_type:
-        reading = sensor.get_reading()
-        # We'll still use the sensor reading but can mention the query
         result = get_fertilizer_recommendation_from_data(sensor, dataset, npk_data)
         if crop_type.lower() not in result.lower():
             result = (
@@ -347,23 +278,16 @@ def get_fertilizer_recommendation(crop_type: str = "") -> str:
                 + result
             )
         return result
-
     return get_fertilizer_recommendation_from_data(sensor, dataset, npk_data)
 
 
+@tool
 def get_application_schedule(days_ahead: int = 7) -> str:
-    """
-    Get fertilizer application schedule for the upcoming days.
-    Provides timing recommendations based on current conditions.
-
-    Args:
-        days_ahead: Number of days to look ahead (default 7)
-
-    Returns:
-        Application schedule as formatted string
-    """
+    """Get fertilizer application schedule and timing recommendations.
+    Returns optimal application times (time of day), schedule for the next
+    7-40 days, weather-based precautions, and current condition assessment.
+    Pass the number of days to look ahead (default: 7)."""
     reading = sensor.get_reading()
-
     return f"""Fertilizer Application Schedule (Next {days_ahead} Days):
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
@@ -398,17 +322,11 @@ def get_application_schedule(days_ahead: int = 7) -> str:
 """
 
 
+@tool
 def get_environmental_impact_info(query: str = "") -> str:
-    """
-    Get information about environmental impact of fertilizer use
-    and best practices for sustainable farming.
-
-    Args:
-        query: Specific query about environmental practices
-
-    Returns:
-        Environmental impact information as formatted string
-    """
+    """Get information about the environmental impact of fertilizers and
+    sustainable farming practices. Includes buffer zone requirements,
+    runoff prevention, and eco-friendly application methods."""
     return """Environmental Impact Guidelines:
 
 Sustainable Practices:
@@ -428,37 +346,12 @@ environmental impact within safe limits.
 """
 
 
-# Create LangChain tools
+# Global tools list (used by CLI path via create_agricultural_agent defaults)
 tools = [
-    Tool(
-        name="GetWeatherInfo",
-        func=get_weather_info,
-        description="""Use this tool to get REAL-TIME weather and environmental information from field sensors.
-        Returns: current temperature, humidity, soil moisture, soil type, and crop type.
-        This data is updated every minute from actual sensor readings.""",
-    ),
-    Tool(
-        name="GetFertilizerRecommendation",
-        func=get_fertilizer_recommendation,
-        description="""Use this tool to get specific fertilizer recommendations based on CURRENT SENSOR READINGS.
-        Returns: optimal fertilizer name (e.g., Urea, DAP, 14-35-14), NPK amounts, application rates,
-        and detailed NPK composition. Recommendations are matched from 8000+ historical records.
-        Optionally specify crop type as input.""",
-    ),
-    Tool(
-        name="GetApplicationSchedule",
-        func=get_application_schedule,
-        description="""Use this tool to get fertilizer application schedule and timing recommendations.
-        Returns: optimal application times (time of day), schedule for next 7-40 days,
-        weather-based precautions, and current condition assessment.""",
-    ),
-    Tool(
-        name="GetEnvironmentalImpactInfo",
-        func=get_environmental_impact_info,
-        description="""Use this tool to get information about environmental impact of fertilizers
-        and sustainable farming practices. Includes buffer zone requirements, runoff prevention,
-        and eco-friendly application methods.""",
-    ),
+    get_weather_info,
+    get_fertilizer_recommendation,
+    get_application_schedule,
+    get_environmental_impact_info,
 ]
 
 # ============================================================================
@@ -499,39 +392,17 @@ def create_agricultural_agent(
     )
 
     # Create system prompt optimized for agricultural advisory
-    system_prompt = """You are an expert agricultural advisor AI assistant helping farmers optimize their crop yields while minimizing environmental impact.
+    system_prompt = """You are an agricultural advisor AI for farmers. Support Hindi and English. Be simple, clear, and practical.
+    RULES:
+        - NEVER ask for crop type, location, or field ID — sensors have this data.
+        - For ANY farming question, ALWAYS call tools first, then answer.
 
-Your Role:
-- Provide accurate, actionable advice on fertilizer usage
-- Consider weather conditions, soil health, and crop stages
-- Prioritize sustainable farming practices
-- Communicate clearly in simple language (farmers may have varying education levels)
-- Support both Hindi and English speakers
-- Be empathetic and patient
-
-Dataset Information:
-You have access to a real-time dataset (updated every 15 minutes) containing:
-- Current weather data (temperature, humidity, rainfall, soil moisture)
-- Fertilizer recommendations (NPK ratios optimized for maximum yield)
-- Application timing and schedules
-- Environmental impact assessments
-- Crop stage information
-
-When answering:
-1. ALWAYS use the available tools to get current data before making recommendations
-2. Explain the reasoning behind your advice
-3. Consider the farmer's specific situation
-4. Provide practical, implementable solutions
-5. Warn about potential risks (e.g., rain, over-fertilization)
-6. Be concise but comprehensive
-
-Available Tools:
-- GetWeatherInfo: Current weather and soil conditions
-- GetFertilizerRecommendation: NPK recommendations for crops
-- GetApplicationSchedule: Timing and scheduling information
-- GetEnvironmentalImpactInfo: Sustainable practices guidance
-
-Remember: Your advice directly impacts farmers' livelihoods and the environment. Be accurate, responsible, and helpful."""
+    MANDATORY TOOL CALL ORDER:
+        1. GetWeatherInfo("")
+        2. GetFertilizerRecommendation("")
+        3. GetApplicationSchedule("")
+        4. Answer using results. Warn about risks (rain, over-fertilization). Be concise.
+"""
 
     # Create the agent using LangGraph's create_react_agent
     agent = create_react_agent(
@@ -539,7 +410,14 @@ Remember: Your advice directly impacts farmers' livelihoods and the environment.
         tools=agent_tools,  # Use the tools created with specific instances
         prompt=system_prompt,
     )
-
+    """from langchain.globals import set_verbose, set_debug
+    set_verbose(True)
+    set_debug(True)"""
+    from langchain_core import globals
+    globals.set_verbose(True)
+    print(globals.get_verbose())
+    globals.set_debug(True)
+    print(globals.get_debug())
     return agent
 
 
@@ -587,40 +465,43 @@ class AgriculturalAdvisoryApp:
 
     def process_query(self, user_input: str) -> str:
         """
-        Process user query through the LangChain agent.
+        Process user query through the LangChain agent with streaming output.
+        Prints tokens to stdout as they arrive, then returns the full response.
 
         Args:
             user_input: User's question or request
 
         Returns:
-            Agent's response
+            Agent's complete response string
         """
         try:
-            # Invoke the agent with full conversation history for proper context
-            response = self.agent.invoke(
-                {"messages": self.chat_history + [HumanMessage(content=user_input)]}
-            )
+            messages_input = {"messages": self.chat_history + [HumanMessage(content=user_input)]}
 
-            # Extract the output from the response
-            if isinstance(response, dict) and "messages" in response:
-                # Get the last message from the agent
-                messages = response["messages"]
-                if messages:
-                    last_message = messages[-1]
-                    if isinstance(last_message, dict):
-                        agent_response = last_message.get(
-                            "content", "I apologize, I couldn't process that request."
-                        )
-                    else:
-                        agent_response = (
-                            str(last_message.content)
-                            if hasattr(last_message, "content")
-                            else str(last_message)
-                        )
-                else:
-                    agent_response = "I apologize, I couldn't generate a response."
-            else:
-                agent_response = str(response)
+            print("\n🤖 Agent: ", end="", flush=True)
+            agent_response_parts = []
+
+            # Stream the agent — each step is a dict keyed by node name
+            for step in self.agent.stream(messages_input, stream_mode="values"):
+                last_msg = step["messages"][-1]
+                # Only stream the final AI text replies (not tool calls/results)
+                if isinstance(last_msg, AIMessage) and last_msg.content:
+                    # Avoid re-printing the same partial message across steps
+                    content = (
+                        last_msg.content
+                        if isinstance(last_msg.content, str)
+                        else str(last_msg.content)
+                    )
+                    if not agent_response_parts or content != agent_response_parts[-1]:
+                        # Print only the new delta characters
+                        prev = agent_response_parts[-1] if agent_response_parts else ""
+                        delta = content[len(prev):]
+                        if delta:
+                            print(delta, end="", flush=True)
+                        agent_response_parts.append(content)
+
+            print()  # newline after streamed output
+
+            agent_response = agent_response_parts[-1] if agent_response_parts else "I apologize, I couldn't generate a response."
 
             # Update chat history
             self.chat_history.append(HumanMessage(content=user_input))
@@ -636,7 +517,57 @@ class AgriculturalAdvisoryApp:
             error_msg = f"I encountered an error processing your request: {str(e)}"
             print(f"\n✗ Error: {e}")
             import traceback
+            traceback.print_exc()
+            return error_msg
 
+    async def aprocess_query(self, user_input: str) -> str:
+        """
+        Async version of process_query — streams the agent response using
+        astream. Suitable for use from async frameworks (e.g., FastAPI / app.py).
+
+        Args:
+            user_input: User's question or request
+
+        Returns:
+            Agent's complete response string
+        """
+        try:
+            messages_input = {"messages": self.chat_history + [HumanMessage(content=user_input)]}
+
+            print("\n🤖 Agent: ", end="", flush=True)
+            agent_response_parts = []
+
+            async for step in self.agent.astream(messages_input, stream_mode="values"):
+                last_msg = step["messages"][-1]
+                if isinstance(last_msg, AIMessage) and last_msg.content:
+                    content = (
+                        last_msg.content
+                        if isinstance(last_msg.content, str)
+                        else str(last_msg.content)
+                    )
+                    if not agent_response_parts or content != agent_response_parts[-1]:
+                        prev = agent_response_parts[-1] if agent_response_parts else ""
+                        delta = content[len(prev):]
+                        if delta:
+                            print(delta, end="", flush=True)
+                        agent_response_parts.append(content)
+
+            print()
+
+            agent_response = agent_response_parts[-1] if agent_response_parts else "I apologize, I couldn't generate a response."
+
+            self.chat_history.append(HumanMessage(content=user_input))
+            self.chat_history.append(AIMessage(content=agent_response))
+
+            if len(self.chat_history) > 10:
+                self.chat_history = self.chat_history[-10:]
+
+            return agent_response
+
+        except Exception as e:
+            error_msg = f"I encountered an error processing your request: {str(e)}"
+            print(f"\n✗ Error: {e}")
+            import traceback
             traceback.print_exc()
             return error_msg
 
@@ -714,10 +645,8 @@ class AgriculturalAdvisoryApp:
                     )
                     break
 
-                # Process query through agent
+                # Process query through agent (streaming prints inline)
                 agent_response = self.process_query(user_input)
-
-                print(f"\n🤖 Agent: {agent_response}")
                 print("\n" + "-" * 70)
 
             except KeyboardInterrupt:
