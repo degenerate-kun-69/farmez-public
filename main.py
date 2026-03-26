@@ -499,39 +499,17 @@ def create_agricultural_agent(
     )
 
     # Create system prompt optimized for agricultural advisory
-    system_prompt = """You are an expert agricultural advisor AI assistant helping farmers optimize their crop yields while minimizing environmental impact.
+    system_prompt = """You are an agricultural advisor AI for farmers. Support Hindi and English. Be simple, clear, and practical.
+    RULES:
+        - NEVER ask for crop type, location, or field ID — sensors have this data.
+        - For ANY farming question, ALWAYS call tools first, then answer.
 
-Your Role:
-- Provide accurate, actionable advice on fertilizer usage
-- Consider weather conditions, soil health, and crop stages
-- Prioritize sustainable farming practices
-- Communicate clearly in simple language (farmers may have varying education levels)
-- Support both Hindi and English speakers
-- Be empathetic and patient
-
-Dataset Information:
-You have access to a real-time dataset (updated every 15 minutes) containing:
-- Current weather data (temperature, humidity, rainfall, soil moisture)
-- Fertilizer recommendations (NPK ratios optimized for maximum yield)
-- Application timing and schedules
-- Environmental impact assessments
-- Crop stage information
-
-When answering:
-1. ALWAYS use the available tools to get current data before making recommendations
-2. Explain the reasoning behind your advice
-3. Consider the farmer's specific situation
-4. Provide practical, implementable solutions
-5. Warn about potential risks (e.g., rain, over-fertilization)
-6. Be concise but comprehensive
-
-Available Tools:
-- GetWeatherInfo: Current weather and soil conditions
-- GetFertilizerRecommendation: NPK recommendations for crops
-- GetApplicationSchedule: Timing and scheduling information
-- GetEnvironmentalImpactInfo: Sustainable practices guidance
-
-Remember: Your advice directly impacts farmers' livelihoods and the environment. Be accurate, responsible, and helpful."""
+    MANDATORY TOOL CALL ORDER:
+        1. GetWeatherInfo("")
+        2. GetFertilizerRecommendation("")
+        3. GetApplicationSchedule("")
+        4. Answer using results. Warn about risks (rain, over-fertilization). Be concise.
+"""
 
     # Create the agent using LangGraph's create_react_agent
     agent = create_react_agent(
@@ -539,7 +517,9 @@ Remember: Your advice directly impacts farmers' livelihoods and the environment.
         tools=agent_tools,  # Use the tools created with specific instances
         prompt=system_prompt,
     )
-
+    from langchain.globals import set_verbose, set_debug
+    set_verbose(True)
+    set_debug(True)
     return agent
 
 
