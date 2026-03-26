@@ -28,7 +28,7 @@ import pyttsx3
 
 # LangChain V1.0 imports
 from langchain_openai import ChatOpenAI
-from langchain.agents import create_agent
+from langgraph.prebuilt import create_react_agent
 from langchain_core.tools import Tool
 from langchain_core.prompts import (
     ChatPromptTemplate,
@@ -533,11 +533,11 @@ Available Tools:
 
 Remember: Your advice directly impacts farmers' livelihoods and the environment. Be accurate, responsible, and helpful."""
 
-    # Create the agent using new LangChain V1.0 API
-    agent = create_agent(
+    # Create the agent using LangGraph's create_react_agent
+    agent = create_react_agent(
         model=llm,
         tools=agent_tools,  # Use the tools created with specific instances
-        system_prompt=system_prompt,
+        prompt=system_prompt,
     )
 
     return agent
@@ -596,10 +596,9 @@ class AgriculturalAdvisoryApp:
             Agent's response
         """
         try:
-            # Invoke the agent with the input
-            # The new API returns a dict with 'messages' key
+            # Invoke the agent with full conversation history for proper context
             response = self.agent.invoke(
-                {"messages": [{"role": "user", "content": user_input}]}
+                {"messages": self.chat_history + [HumanMessage(content=user_input)]}
             )
 
             # Extract the output from the response
