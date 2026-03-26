@@ -573,87 +573,207 @@ function cleanEscapes(s) {
 
 function renderMarkdown(text) {
   if (!text) return '';
-  const src = cleanEscapes(text).replace(/\r\n/g, '\n');
+ 
+  // ── 1. Normalise escape sequences ──────────────────────────────
+  // The LLM stream sends literal "\n" (two chars), not a real newline.
+  // Fix that first, before anything else touches the string.
+  let src = String(text)
+    .replace(/\\r\\n|\\r/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/\\t/g, '\t')
+    .replace(/\\\\/g, '\\')
+    .replace(/\r\n|\r/g, '\n');
+ 
+  // ── 2. Lift fenced code blocks out ─────────────────────────────
+  // Pull them into a side-array so markdown inside code isn't parsed.
   const codeBlocks = [];
-
-  let s = escapeHtml(src).replace(/```([\s\S]*?)```/g, (_, block) => {
+  src = src.replace(/```([^\n]*)\n([\s\S]*?)```/g, (_, lang, code) => {
     const idx = codeBlocks.length;
-    codeBlocks.push(`<pre><code>${block.trim()}</code></pre>`);
-    return `__CODE_BLOCK_${idx}__`;
+    const langAttr = lang.trim()
+      ? ` class="language-${escapeHtml(lang.trim())}"`
+      : '';
+    codeBlocks.push(
+      `<pre><code${langAttr}>${escapeHtml(code.trimEnd())}</code></pre>`
+    );
+    return `\x00CODE${idx}\x00`;
   });
-
-  s = s.replace(/^### (.+)$/gm, '<h3>$1</h3>');
-  s = s.replace(/^## (.+)$/gm, '<h2>$1</h2>');
-  s = s.replace(/^# (.+)$/gm, '<h1>$1</h1>');
-  s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/\*(.+?)\*/g, '<em>$1</em>');
-  s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>');
-  s = s.replace(/^---+$/gm, '<hr>');
-
-  const lines = s.split('\n');
-  const out = [];
+ 
+  // ── 3. Line-by-line processing ──────────────────────────────────
+  // IMPORTANT: we escape HTML *per token* (inside inlineFormat / renderTable),
+  // NOT on the whole string up front.  That's what the old code got wrong —
+  // escaping first turns "**bold**" into "**bold**" and the bold
+  // regex never matches.
+  const lines  = src.split('\n');
+  const output = [];
   let inUl = false;
   let inOl = false;
-
-  const closeLists = () => {
-    if (inUl) {
-      out.push('</ul>');
-      inUl = false;
-    }
-    if (inOl) {
-      out.push('</ol>');
-      inOl = false;
-    }
+ 
+  const flushLists = () => {
+    if (inUl) { output.push('</ul>'); inUl = false; }
+    if (inOl) { output.push('</ol>'); inOl = false; }
   };
-
-  lines.forEach(line => {
-    const ulMatch = line.match(/^\s*[-*•]\s+(.+)$/);
-    const olMatch = line.match(/^\s*\d+\.\s+(.+)$/);
-
+ 
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trimEnd();
+ 
+    // Code-block placeholder — restore later
+    if (/^\x00CODE\d+\x00$/.test(line.trim())) {
+      flushLists();
+      output.push(line.trim());
+      continue;
+    }
+ 
+    // Setext H1  (underlined with ===)
+    if (i + 1 < lines.length && /^=+\s*$/.test(lines[i + 1]) && line.trim()) {
+      flushLists();
+      output.push(`<h1>${inlineFormat(escapeHtml(line))}</h1>`);
+      i++; continue;
+    }
+ 
+    // Setext H2  (underlined with ---)
+    if (i + 1 < lines.length && /^-+\s*$/.test(lines[i + 1]) && line.trim()) {
+      flushLists();
+      output.push(`<h2>${inlineFormat(escapeHtml(line))}</h2>`);
+      i++; continue;
+    }
+ 
+    // ATX headings  # … ######
+    const hMatch = line.match(/^(#{1,6})\s+(.*)/);
+    if (hMatch) {
+      flushLists();
+      const lvl = hMatch[1].length;
+      output.push(`<h${lvl}>${inlineFormat(escapeHtml(hMatch[2].trimEnd()))}</h${lvl}>`);
+      continue;
+    }
+ 
+    // Horizontal rule  --- / *** / ___ (3+ chars)
+    if (/^(\s*[-*_]){3,}\s*$/.test(line)) {
+      flushLists();
+      output.push('<hr>');
+      continue;
+    }
+ 
+    // Unordered list  - / * / + / • / ✓
+    const ulMatch = line.match(/^(\s*)[-*+•✓]\s+(.*)/);
     if (ulMatch) {
       if (!inUl) {
-        if (inOl) {
-          out.push('</ol>');
-          inOl = false;
-        }
-        out.push('<ul>');
+        if (inOl) { output.push('</ol>'); inOl = false; }
+        output.push('<ul>');
         inUl = true;
       }
-      out.push(`<li>${ulMatch[1]}</li>`);
-      return;
+      output.push(`<li>${inlineFormat(escapeHtml(ulMatch[2]))}</li>`);
+      continue;
     }
-
+ 
+    // Ordered list  1. / 2) etc.
+    const olMatch = line.match(/^(\s*)\d+[.)]\s+(.*)/);
     if (olMatch) {
       if (!inOl) {
-        if (inUl) {
-          out.push('</ul>');
-          inUl = false;
-        }
-        out.push('<ol>');
+        if (inUl) { output.push('</ul>'); inUl = false; }
+        output.push('<ol>');
         inOl = true;
       }
-      out.push(`<li>${olMatch[1]}</li>`);
-      return;
+      output.push(`<li>${inlineFormat(escapeHtml(olMatch[2]))}</li>`);
+      continue;
     }
-
-    closeLists();
-    if (!line.trim()) {
-      out.push('');
-      return;
+ 
+    // Pipe table  |…|…|
+    if (/^\s*\|/.test(line)) {
+      flushLists();
+      const tableLines = [line];
+      while (i + 1 < lines.length && /^\s*\|/.test(lines[i + 1])) {
+        i++;
+        tableLines.push(lines[i]);
+      }
+      output.push(renderTable(tableLines));
+      continue;
     }
-
-    if (/^<h[1-3]>/.test(line) || line === '<hr>' || line.startsWith('__CODE_BLOCK_')) {
-      out.push(line);
-      return;
+ 
+    // Blank line → paragraph break
+    if (line.trim() === '') {
+      flushLists();
+      output.push('');
+      continue;
     }
-
-    out.push(`<p>${line}</p>`);
-  });
-
-  closeLists();
-  let html = out.join('\n').replace(/\n{3,}/g, '\n\n');
-  html = html.replace(/__CODE_BLOCK_(\d+)__/g, (_, i) => codeBlocks[Number(i)] || '');
+ 
+    // Regular paragraph
+    flushLists();
+    output.push(`<p>${inlineFormat(escapeHtml(line))}</p>`);
+  }
+ 
+  flushLists();
+ 
+  // ── 4. Tidy up & restore code blocks ───────────────────────────
+  let html = output.join('\n').replace(/(\n\s*){3,}/g, '\n\n');
+  html = html.replace(/\x00CODE(\d+)\x00/g, (_, i) => codeBlocks[Number(i)] || '');
   return html;
+}
+ 
+// ── Inline formatter ────────────────────────────────────────────
+// Runs AFTER escapeHtml so the source is already safe;
+// we only add controlled HTML tags here.
+function inlineFormat(s) {
+  if (!s) return '';
+  // inline code  `…`
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+  // bold + italic  ***…***
+  s = s.replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>');
+  // bold  **…**  or  __…__
+  s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/__(.+?)__/g, '<strong>$1</strong>');
+  // italic  *…*  (not **)
+  s = s.replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, '<em>$1</em>');
+  // italic  _…_  (not __)
+  s = s.replace(/(?<!_)_(?!_)(.+?)(?<!_)_(?!_)/g, '<em>$1</em>');
+  // bare URLs
+  s = s.replace(
+    /(https?:\/\/[^\s<>"]+)/g,
+    '<a href="$1" target="_blank" rel="noopener">$1</a>'
+  );
+  return s;
+}
+ 
+// ── Pipe-table renderer ─────────────────────────────────────────
+function renderTable(tableLines) {
+  const parseRow = (line) =>
+    line.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+ 
+  // Separator row index (contains ---)
+  const sepIdx = tableLines.findIndex(l => /^\s*\|[\s\-:|]+\|\s*$/.test(l));
+ 
+  let html = '<table>';
+ 
+  if (sepIdx > 0) {
+    html += '<thead>';
+    for (let i = 0; i < sepIdx; i++) {
+      html += '<tr>' +
+        parseRow(tableLines[i])
+          .map(c => `<th>${inlineFormat(escapeHtml(c))}</th>`)
+          .join('') +
+        '</tr>';
+    }
+    html += '</thead><tbody>';
+    for (let i = sepIdx + 1; i < tableLines.length; i++) {
+      html += '<tr>' +
+        parseRow(tableLines[i])
+          .map(c => `<td>${inlineFormat(escapeHtml(c))}</td>`)
+          .join('') +
+        '</tr>';
+    }
+    html += '</tbody>';
+  } else {
+    html += '<tbody>';
+    tableLines.forEach(l => {
+      html += '<tr>' +
+        parseRow(l)
+          .map(c => `<td>${inlineFormat(escapeHtml(c))}</td>`)
+          .join('') +
+        '</tr>';
+    });
+    html += '</tbody>';
+  }
+ 
+  return html + '</table>';
 }
 
 /* ================================================================
