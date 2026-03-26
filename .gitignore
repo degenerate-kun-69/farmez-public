@@ -15,3 +15,7 @@ build/
 .vscode/
 /fertilizer_model/venv/
 .cache.sqlite
+certs/
+certs
+./certs
+*.db

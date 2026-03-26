@@ -10,6 +10,7 @@ let currentChatId = null;
 let currentMessages = [];
 let mediaRecorder, audioChunks = [], isRecording = false;
 let sensorPollInterval = null;
+let isStreaming = false;
 
 /* ================================================================
    AUTH
@@ -98,7 +99,52 @@ function enterApp() {
   // start sensor polling
   fetchSensor();
   sensorPollInterval = setInterval(fetchSensor, 60000);
-  newChat();
+  loadSavedChats();
+}
+
+async function loadSavedChats() {
+  try {
+    const res = await fetch(`${API}/api/history`);
+    const data = await res.json();
+    if (!data.success || !data.sessions) {
+      newChat();
+      return;
+    }
+
+    chats = {};
+    const sessionEntries = Object.entries(data.sessions);
+    sessionEntries.forEach(([sid, msgs]) => {
+      const mapped = (msgs || []).map(m => ({
+        sender: m.sender,
+        content: m.content,
+        timestamp: m.timestamp
+      }));
+
+      const firstUser = mapped.find(m => m.sender === 'user');
+      const titleText = firstUser?.content || 'New Chat';
+      chats[sid] = {
+        title: titleText.slice(0, 40) + (titleText.length > 40 ? '…' : ''),
+        messages: mapped,
+        updatedAt: mapped[mapped.length - 1]?.timestamp || ''
+      };
+    });
+
+    if (sessionEntries.length === 0) {
+      newChat();
+      return;
+    }
+
+    const sortedIds = Object.keys(chats).sort((a, b) => {
+      const ta = chats[a].updatedAt || '';
+      const tb = chats[b].updatedAt || '';
+      return tb.localeCompare(ta);
+    });
+
+    loadChat(sortedIds[0]);
+    updateChatList();
+  } catch (e) {
+    newChat();
+  }
 }
 
 function showAuthOverlay() {
@@ -178,10 +224,10 @@ function closeSensorModal(e) {
    CHAT
 ================================================================ */
 function newChat() {
-  currentChatId    = 'chat_' + Date.now();
+  currentChatId    = 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2,9);
   currentMessages  = [];
-  chats[currentChatId] = { title: 'New Chat', messages: [] };
-  sessionId = 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2,9);
+  chats[currentChatId] = { title: 'New Chat', messages: [], updatedAt: new Date().toISOString() };
+  sessionId = currentChatId;
   document.getElementById('chat-inner').innerHTML = buildEmptyState();
   updateChatList();
 }
@@ -214,7 +260,9 @@ function quickSend(text) {
 function updateChatList() {
   const ul = document.getElementById('chat-list');
   ul.innerHTML = '';
-  Object.entries(chats).reverse().forEach(([id, chat]) => {
+  Object.entries(chats)
+    .sort((a, b) => (b[1].updatedAt || '').localeCompare(a[1].updatedAt || ''))
+    .forEach(([id, chat]) => {
     const li = document.createElement('li');
     li.className = 'chat-history-item' + (id === currentChatId ? ' active' : '');
     li.innerHTML = `<span class="chat-dot"></span>${escapeHtml(chat.title)}`;
@@ -225,6 +273,7 @@ function updateChatList() {
 
 function loadChat(id) {
   currentChatId   = id;
+  sessionId       = id;
   currentMessages = chats[id].messages || [];
   const inner     = document.getElementById('chat-inner');
   inner.innerHTML = '';
@@ -258,6 +307,7 @@ function appendMessage(sender, content, save = true) {
     currentMessages.push({ sender, content });
     if (chats[currentChatId]) {
       chats[currentChatId].messages = currentMessages;
+      chats[currentChatId].updatedAt = new Date().toISOString();
       if (currentMessages.filter(m => m.sender === 'user').length === 1 && sender === 'user') {
         chats[currentChatId].title = content.slice(0, 40) + (content.length > 40 ? '…' : '');
         updateChatList();
@@ -295,39 +345,114 @@ function removeLoadingBubble() {
   if (b) b.remove();
 }
 
+function addStreamingBubble() {
+  const empty = document.getElementById('empty-state');
+  if (empty) empty.remove();
+
+  const wrapper = document.createElement('div');
+  wrapper.className = 'message-wrapper ai';
+
+  const avatar = document.createElement('div');
+  avatar.className = 'msg-avatar ai';
+  avatar.textContent = '✦';
+
+  const bubble = document.createElement('div');
+  bubble.className = 'message-bubble ai';
+  bubble.innerHTML = '<p><em>Thinking...</em></p>';
+
+  wrapper.appendChild(avatar);
+  wrapper.appendChild(bubble);
+  document.getElementById('chat-inner').appendChild(wrapper);
+  scrollToBottom();
+  return bubble;
+}
+
 function scrollToBottom() {
   const vp = document.getElementById('chat-viewport');
   vp.scrollTop = vp.scrollHeight;
 }
 
 async function sendMessage() {
+  if (isStreaming) return;
   const ta   = document.getElementById('prompt');
   const text = ta.value.trim();
   if (!text) return;
   ta.value = ''; autoResize(ta);
 
   appendMessage('user', text);
-  addLoadingBubble();
+  const streamBubble = addStreamingBubble();
   document.getElementById('send-btn').disabled = true;
+  isStreaming = true;
 
   try {
-    const res  = await fetch(`${API}/api/chat`, {
+    const res  = await fetch(`${API}/api/chat/stream`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ message: text, session_id: sessionId })
     });
-    const data = await res.json();
-    removeLoadingBubble();
-    if (data.success) {
-      appendMessage('ai', extractAIResponse(data.response));
-    } else {
-      appendMessage('ai', '⚠️ Error: ' + (data.error || 'Something went wrong.'));
+
+    if (!res.ok || !res.body) {
+      let errMsg = 'Something went wrong.';
+      try {
+        const data = await res.json();
+        errMsg = data.error || errMsg;
+      } catch (e) {}
+      streamBubble.innerHTML = renderMarkdown('⚠️ Error: ' + errMsg);
+      currentMessages.push({ sender: 'ai', content: '⚠️ Error: ' + errMsg });
+      return;
     }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let fullText = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split('\n\n');
+      buffer = events.pop() || '';
+
+      events.forEach(evt => {
+        const dataLine = evt.split('\n').find(line => line.startsWith('data: '));
+        if (!dataLine) return;
+
+        try {
+          const payload = JSON.parse(dataLine.slice(6));
+          if (payload.type === 'token') {
+            fullText += payload.token || '';
+            streamBubble.innerHTML = renderMarkdown(fullText);
+            scrollToBottom();
+          } else if (payload.type === 'error') {
+            fullText = '⚠️ Error: ' + (payload.error || 'Streaming failed.');
+            streamBubble.innerHTML = renderMarkdown(fullText);
+          }
+        } catch (e) {
+          // Ignore malformed event chunks.
+        }
+      });
+    }
+
+    if (!fullText.trim()) {
+      fullText = 'No response received.';
+      streamBubble.innerHTML = renderMarkdown(fullText);
+    }
+
+    currentMessages.push({ sender: 'ai', content: fullText });
+    if (chats[currentChatId]) {
+      chats[currentChatId].messages = currentMessages;
+      chats[currentChatId].updatedAt = new Date().toISOString();
+    }
+    updateChatList();
   } catch(err) {
-    removeLoadingBubble();
-    appendMessage('ai', '⚠️ Cannot connect to server. Make sure Flask is running.');
+    streamBubble.innerHTML = renderMarkdown('⚠️ Cannot connect to server. Make sure Flask is running.');
+    currentMessages.push({ sender: 'ai', content: '⚠️ Cannot connect to server. Make sure Flask is running.' });
+  } finally {
+    isStreaming = false;
+    document.getElementById('send-btn').disabled = false;
   }
-  document.getElementById('send-btn').disabled = false;
 }
 
 /* ================================================================
@@ -377,17 +502,9 @@ async function startRecording() {
         const d   = await res.json();
         removeLoadingBubble();
         if (d.success) {
-          appendMessage('user', '🎤 ' + d.text);
-          addLoadingBubble();
-          const cr = await fetch(`${API}/api/chat`, {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({message: d.text, session_id: sessionId})
-          });
-          const cd = await cr.json();
-          removeLoadingBubble();
-          if (cd.success) appendMessage('ai', extractAIResponse(cd.response));
-          else appendMessage('ai', '⚠️ ' + (cd.error || 'Chat error'));
+          document.getElementById('prompt').value = d.text;
+          autoResize(document.getElementById('prompt'));
+          sendMessage();
         } else {
           appendMessage('ai', '⚠️ ' + (d.error || 'Could not transcribe audio'));
         }
@@ -456,20 +573,87 @@ function cleanEscapes(s) {
 
 function renderMarkdown(text) {
   if (!text) return '';
-  let s = escapeHtml(cleanEscapes(text));
+  const src = cleanEscapes(text).replace(/\r\n/g, '\n');
+  const codeBlocks = [];
+
+  let s = escapeHtml(src).replace(/```([\s\S]*?)```/g, (_, block) => {
+    const idx = codeBlocks.length;
+    codeBlocks.push(`<pre><code>${block.trim()}</code></pre>`);
+    return `__CODE_BLOCK_${idx}__`;
+  });
+
   s = s.replace(/^### (.+)$/gm, '<h3>$1</h3>');
-  s = s.replace(/^## (.+)$/gm,  '<h2>$1</h2>');
-  s = s.replace(/^# (.+)$/gm,   '<h1>$1</h1>');
+  s = s.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+  s = s.replace(/^# (.+)$/gm, '<h1>$1</h1>');
   s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/\*(.+?)\*/g,     '<em>$1</em>');
-  s = s.replace(/`([^`]+)`/g,     '<code>$1</code>');
-  s = s.replace(/^---+$/gm,       '<hr>');
-  s = s.replace(/^[•\-\*]\s+(.+)$/gm, '<li>$1</li>');
-  s = s.replace(/(<li>[\s\S]*?<\/li>)+/g, m => '<ul>' + m + '</ul>');
-  s = s.replace(/^\d+\.\s+(.+)$/gm, '<li>$1</li>');
-  s = s.replace(/\n{2,}/g, '</p><p>');
-  s = s.replace(/\n/g, '<br>');
-  return '<p>' + s + '</p>';
+  s = s.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  s = s.replace(/^---+$/gm, '<hr>');
+
+  const lines = s.split('\n');
+  const out = [];
+  let inUl = false;
+  let inOl = false;
+
+  const closeLists = () => {
+    if (inUl) {
+      out.push('</ul>');
+      inUl = false;
+    }
+    if (inOl) {
+      out.push('</ol>');
+      inOl = false;
+    }
+  };
+
+  lines.forEach(line => {
+    const ulMatch = line.match(/^\s*[-*•]\s+(.+)$/);
+    const olMatch = line.match(/^\s*\d+\.\s+(.+)$/);
+
+    if (ulMatch) {
+      if (!inUl) {
+        if (inOl) {
+          out.push('</ol>');
+          inOl = false;
+        }
+        out.push('<ul>');
+        inUl = true;
+      }
+      out.push(`<li>${ulMatch[1]}</li>`);
+      return;
+    }
+
+    if (olMatch) {
+      if (!inOl) {
+        if (inUl) {
+          out.push('</ul>');
+          inUl = false;
+        }
+        out.push('<ol>');
+        inOl = true;
+      }
+      out.push(`<li>${olMatch[1]}</li>`);
+      return;
+    }
+
+    closeLists();
+    if (!line.trim()) {
+      out.push('');
+      return;
+    }
+
+    if (/^<h[1-3]>/.test(line) || line === '<hr>' || line.startsWith('__CODE_BLOCK_')) {
+      out.push(line);
+      return;
+    }
+
+    out.push(`<p>${line}</p>`);
+  });
+
+  closeLists();
+  let html = out.join('\n').replace(/\n{3,}/g, '\n\n');
+  html = html.replace(/__CODE_BLOCK_(\d+)__/g, (_, i) => codeBlocks[Number(i)] || '');
+  return html;
 }
 
 /* ================================================================

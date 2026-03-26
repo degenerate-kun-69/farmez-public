@@ -18,10 +18,12 @@ Endpoints:
 import os
 import sys
 import json
+import re
+import sqlite3
 import importlib.util
 from dotenv import load_dotenv
 load_dotenv() 
-from flask import Flask, request, jsonify, render_template, send_from_directory
+from flask import Flask, request, jsonify, render_template, send_from_directory, Response, stream_with_context
 from flask_cors import CORS
 from typing import Dict, Any
 import logging
@@ -29,6 +31,7 @@ from datetime import datetime
 import io
 import tempfile
 import requests
+import time
 # Audio processing
 import speech_recognition as sr
 from pydub import AudioSegment
@@ -84,6 +87,7 @@ MODEL_NAME = "gpt-oss:20b"
 DATASET_PATH = "data/fertilizer_dataset.csv"
 NPK_DATA_PATH = "data/fertilizer_npk_values.json"
 UPDATE_INTERVAL = 900  # 15 minutes
+CHAT_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "chat_history.db")
 
 # ============================================================================
 # GLOBAL INSTANCES
@@ -97,12 +101,162 @@ npk_data = load_npk_composition(NPK_DATA_PATH)
 # Conversation history for each session (in-memory, use Redis for production)
 conversation_history = {}
 
+
+def _history_cache_key(username: str, session_id: str) -> str:
+    return f"{username}::{session_id}"
+
+
+def init_chat_history_db() -> None:
+    """Create local SQLite DB for chat history persistence."""
+    os.makedirs(os.path.dirname(CHAT_DB_PATH), exist_ok=True)
+    with sqlite3.connect(CHAT_DB_PATH) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                sender TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_chat_user_session_time
+            ON chat_messages (username, session_id, created_at)
+            """
+        )
+        conn.commit()
+
+
+def save_chat_message(username: str, session_id: str, sender: str, content: str) -> None:
+    """Persist one chat message for a user/session."""
+    if not username or not session_id or not content:
+        return
+
+    with sqlite3.connect(CHAT_DB_PATH) as conn:
+        conn.execute(
+            """
+            INSERT INTO chat_messages (username, session_id, sender, content, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (username, session_id, sender, content, datetime.now().isoformat()),
+        )
+        conn.commit()
+
+
+def load_session_history(username: str, session_id: str) -> list:
+    """Load a single session history from SQLite for one username."""
+    with sqlite3.connect(CHAT_DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            """
+            SELECT sender, content, created_at
+            FROM chat_messages
+            WHERE username = ? AND session_id = ?
+            ORDER BY id ASC
+            """,
+            (username, session_id),
+        ).fetchall()
+
+    history = []
+    pending_user = None
+    for row in rows:
+        if row["sender"] == "user":
+            pending_user = {
+                "user": row["content"],
+                "timestamp": row["created_at"],
+            }
+        elif row["sender"] == "ai":
+            if pending_user is not None:
+                pending_user["agent"] = row["content"]
+                history.append(pending_user)
+                pending_user = None
+            else:
+                history.append(
+                    {
+                        "user": "",
+                        "agent": row["content"],
+                        "timestamp": row["created_at"],
+                    }
+                )
+
+    if pending_user is not None:
+        pending_user["agent"] = ""
+        history.append(pending_user)
+
+    return history
+
+
+def load_user_histories(username: str) -> Dict[str, list]:
+    """Load all sessions for a user as {session_id: [{sender, content, timestamp}, ...]}."""
+    with sqlite3.connect(CHAT_DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            """
+            SELECT session_id, sender, content, created_at
+            FROM chat_messages
+            WHERE username = ?
+            ORDER BY created_at ASC, id ASC
+            """,
+            (username,),
+        ).fetchall()
+
+    sessions: Dict[str, list] = {}
+    for row in rows:
+        session_id = row["session_id"]
+        sessions.setdefault(session_id, []).append(
+            {
+                "sender": row["sender"],
+                "content": row["content"],
+                "timestamp": row["created_at"],
+            }
+        )
+    return sessions
+
+
+def get_or_load_runtime_history(username: str, session_id: str) -> list:
+    """Ensure in-memory history is available for a session."""
+    cache_key = _history_cache_key(username, session_id)
+    if cache_key not in conversation_history:
+        conversation_history[cache_key] = load_session_history(username, session_id)
+    return conversation_history[cache_key]
+
+
+def _extract_text_from_content(content: Any) -> str:
+    """Extract plain text from LangChain message content variants."""
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, dict) and item.get("type") == "text":
+                parts.append(item.get("text", ""))
+            elif isinstance(item, str):
+                parts.append(item)
+        return "".join(parts)
+    return str(content)
+
+
+def _tokenize_for_fallback_stream(text: str) -> list[str]:
+    """Fallback tokenization preserving whitespace while streaming."""
+    if not text:
+        return []
+    return re.findall(r"\S+\s*|\n", text)
+
 # ============================================================================
 # AGENT INITIALIZATION (using main.py)
 # ============================================================================
 
 # Initialize agent from main.py with app.py's dataset/sensor instances
 try:
+    init_chat_history_db()
+    logger.info("✓ Chat history SQLite initialized")
+
     agent = create_agricultural_agent(
         sensor_instance=sensor,
         dataset_instance=dataset,
@@ -247,7 +401,7 @@ def chat():
                 'error': 'Agent not initialized. Please check Ollama server.'
             }), 503
         
-        data = request.json
+        data = request.json or {}
         user_message = data.get('message', '')
         session_id = data.get('session_id', 'default')
         
@@ -257,18 +411,22 @@ def chat():
                 'error': 'Message is required'
             }), 400
         
-        # Get or create conversation history for this session
-        if session_id not in conversation_history:
-            conversation_history[session_id] = []
+        current_user = get_current_user()
+        if not current_user:
+            return jsonify({'success': False, 'error': 'Authentication required'}), 401
+
+        username = current_user.get('username', '').strip().lower()
+        history = get_or_load_runtime_history(username, session_id)
         
         # Invoke agent with full conversation history for proper RAG context
         logger.info(f"Processing message from session {session_id}: {user_message[:50]}...")
 
         # Build message list: interleave stored history then append current query
         history_messages = []
-        for exchange in conversation_history[session_id]:
-            history_messages.append(HumanMessage(content=exchange['user']))
-            history_messages.append(AIMessage(content=exchange['agent']))
+        for exchange in history:
+            history_messages.append(HumanMessage(content=exchange.get('user', '')))
+            if exchange.get('agent'):
+                history_messages.append(AIMessage(content=exchange.get('agent', '')))
         history_messages.append(HumanMessage(content=user_message))
 
         response = agent.invoke({"messages": history_messages})
@@ -276,20 +434,26 @@ def chat():
         # Extract response text (LangGraph returns a dict with a 'messages' list)
         if isinstance(response, dict) and 'messages' in response and len(response['messages']) > 0:
             last_msg = response['messages'][-1]
-            agent_response = last_msg.content if hasattr(last_msg, 'content') else str(last_msg)
+            agent_response = _extract_text_from_content(last_msg.content if hasattr(last_msg, 'content') else str(last_msg))
         else:
             agent_response = str(response)
         
         # Store in history
-        conversation_history[session_id].append({
+        history.append({
             'user': user_message,
             'agent': agent_response,
             'timestamp': datetime.now().isoformat()
         })
+
+        save_chat_message(username, session_id, 'user', user_message)
+        save_chat_message(username, session_id, 'ai', agent_response)
         
         # Keep only last 20 exchanges
-        if len(conversation_history[session_id]) > 20:
-            conversation_history[session_id] = conversation_history[session_id][-20:]
+        cache_key = _history_cache_key(username, session_id)
+        if len(history) > 20:
+            conversation_history[cache_key] = history[-20:]
+        else:
+            conversation_history[cache_key] = history
         
         return jsonify({
             'success': True,
@@ -304,6 +468,105 @@ def chat():
             'success': False,
             'error': str(e)
         }), 500
+
+
+@app.route('/api/chat/stream', methods=['POST'])
+@login_required
+def chat_stream():
+    """Stream chat response token-by-token via text/event-stream."""
+    try:
+        if agent is None:
+            return jsonify({
+                'success': False,
+                'error': 'Agent not initialized. Please check Ollama server.'
+            }), 503
+
+        data = request.json or {}
+        user_message = data.get('message', '').strip()
+        session_id = data.get('session_id', 'default')
+
+        if not user_message:
+            return jsonify({'success': False, 'error': 'Message is required'}), 400
+
+        current_user = get_current_user()
+        if not current_user:
+            return jsonify({'success': False, 'error': 'Authentication required'}), 401
+
+        username = current_user.get('username', '').strip().lower()
+        history = get_or_load_runtime_history(username, session_id)
+
+        history_messages = []
+        for exchange in history:
+            history_messages.append(HumanMessage(content=exchange.get('user', '')))
+            if exchange.get('agent'):
+                history_messages.append(AIMessage(content=exchange.get('agent', '')))
+        history_messages.append(HumanMessage(content=user_message))
+
+        def event_stream():
+            accumulated_tokens = []
+            streamed_anything = False
+
+            # Persist user message first.
+            save_chat_message(username, session_id, 'user', user_message)
+
+            try:
+                for chunk in agent.stream({"messages": history_messages}, stream_mode="messages"):
+                    msg_obj = None
+                    if isinstance(chunk, tuple) and chunk:
+                        msg_obj = chunk[0]
+                    else:
+                        msg_obj = chunk
+
+                    text_piece = _extract_text_from_content(getattr(msg_obj, 'content', None))
+                    if text_piece:
+                        streamed_anything = True
+                        accumulated_tokens.append(text_piece)
+                        yield f"data: {json.dumps({'type': 'token', 'token': text_piece})}\n\n"
+
+                full_response = ''.join(accumulated_tokens).strip()
+
+                if not streamed_anything or not full_response:
+                    response = agent.invoke({"messages": history_messages})
+                    if isinstance(response, dict) and 'messages' in response and len(response['messages']) > 0:
+                        last_msg = response['messages'][-1]
+                        full_response = _extract_text_from_content(getattr(last_msg, 'content', ''))
+                    else:
+                        full_response = str(response)
+
+                    for tk in _tokenize_for_fallback_stream(full_response):
+                        yield f"data: {json.dumps({'type': 'token', 'token': tk})}\n\n"
+                        time.sleep(0.01)
+
+                history.append({
+                    'user': user_message,
+                    'agent': full_response,
+                    'timestamp': datetime.now().isoformat(),
+                })
+                cache_key = _history_cache_key(username, session_id)
+                if len(history) > 20:
+                    conversation_history[cache_key] = history[-20:]
+                else:
+                    conversation_history[cache_key] = history
+
+                save_chat_message(username, session_id, 'ai', full_response)
+                yield f"data: {json.dumps({'type': 'done', 'session_id': session_id})}\n\n"
+
+            except Exception as stream_exc:
+                logger.error(f"Error in chat stream endpoint: {stream_exc}", exc_info=True)
+                yield f"data: {json.dumps({'type': 'error', 'error': str(stream_exc)})}\n\n"
+
+        return Response(
+            stream_with_context(event_stream()),
+            mimetype='text/event-stream',
+            headers={
+                'Cache-Control': 'no-cache',
+                'X-Accel-Buffering': 'no'
+            }
+        )
+
+    except Exception as e:
+        logger.error(f"Error preparing chat stream endpoint: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 @app.route('/api/crops', methods=['GET'])
 @login_required
@@ -398,7 +661,12 @@ def fertilizer_advisory():
 def get_history(session_id):
     """Get conversation history for a session."""
     try:
-        history = conversation_history.get(session_id, [])
+        current_user = get_current_user()
+        if not current_user:
+            return jsonify({'success': False, 'error': 'Authentication required'}), 401
+
+        username = current_user.get('username', '').strip().lower()
+        history = get_or_load_runtime_history(username, session_id)
         return jsonify({
             'success': True,
             'history': history,
@@ -410,6 +678,46 @@ def get_history(session_id):
             'success': False,
             'error': str(e)
         }), 500
+
+
+@app.route('/api/history', methods=['GET'])
+@login_required
+def get_user_history():
+    """Return all chat sessions and messages for the logged-in user."""
+    try:
+        current_user = get_current_user()
+        if not current_user:
+            return jsonify({'success': False, 'error': 'Authentication required'}), 401
+
+        username = current_user.get('username', '').strip().lower()
+        sessions = load_user_histories(username)
+
+        # Keep in-memory cache warm for quick future calls.
+        for session_id, messages in sessions.items():
+            converted = []
+            pending_user = None
+            for message in messages:
+                if message['sender'] == 'user':
+                    pending_user = {'user': message['content'], 'timestamp': message['timestamp']}
+                elif message['sender'] == 'ai':
+                    if pending_user is not None:
+                        pending_user['agent'] = message['content']
+                        converted.append(pending_user)
+                        pending_user = None
+            if pending_user is not None:
+                pending_user['agent'] = ''
+                converted.append(pending_user)
+            conversation_history[_history_cache_key(username, session_id)] = converted[-20:]
+
+        return jsonify({
+            'success': True,
+            'username': username,
+            'sessions': sessions,
+            'count': len(sessions)
+        })
+    except Exception as e:
+        logger.error(f"Error getting user history: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 @app.route('/api/transcribe', methods=['POST'])
 
