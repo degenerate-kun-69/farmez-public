@@ -188,11 +188,9 @@ class FertilizerDataset:
         """
         if self.df is None or len(self.df) == 0:
             return None
-        
         crop_data = self.df[self.df['Crop Type'].str.lower() == crop_type.lower()]
         if len(crop_data) == 0:
             return None
-        
         return {
             'crop_type': crop_type,
             'sample_count': len(crop_data),
@@ -214,15 +212,12 @@ class FertilizerDataset:
             'common_fertilizers': crop_data['Fertilizer Name'].value_counts().head(3).to_dict(),
             'soil_types': crop_data['Soil Type'].unique().tolist()
         }
-
-
 class Sensor:
     """
     Simulates sensor readings for agricultural monitoring.
     In production, this would interface with real IoT sensors.
     For now, it randomly selects data from the CSV dataset.
     """
-    
     def __init__(self, dataset: FertilizerDataset):
         """
         Initialize the sensor with reference to dataset.
@@ -233,8 +228,7 @@ class Sensor:
         self.dataset = dataset
         self.current_reading = None
         self.last_reading_time = None
-        self.reading_interval = 60  # Minimum 60 seconds between readings
-        
+        self.reading_interval = 60  # Minimum 60 seconds between readings 
     def get_reading(self, force_new: bool = False) -> Dict[str, Any]:
         """
         Get current sensor reading.
@@ -250,18 +244,14 @@ class Sensor:
         if (not force_new and 
             self.current_reading is not None and 
             self.last_reading_time is not None):
-            
             elapsed = time.time() - self.last_reading_time
             if elapsed < self.reading_interval:
                 return self.current_reading
-        
         # Generate new reading from random CSV row
         if self.dataset.df is None or len(self.dataset.df) == 0:
             return self._generate_mock_reading()
-        
         # Select random row from dataset
         random_row = self.dataset.df.sample(n=1).iloc[0]
-        
         # Add some realistic noise to sensor readings
         temp_noise = random.uniform(-1.0, 1.0)
         humidity_noise = random.uniform(-2.0, 2.0)
@@ -278,10 +268,8 @@ class Sensor:
             'sensor_status': 'active',
             'battery_level': random.randint(60, 100)  # Simulate battery
         }
-        
         self.last_reading_time = time.time()
         return self.current_reading
-    
     def _generate_mock_reading(self) -> Dict[str, Any]:
         """Generate mock reading when dataset is not available."""
         return {
@@ -295,7 +283,6 @@ class Sensor:
             'sensor_status': 'active',
             'battery_level': 85
         }
-    
     def get_formatted_reading(self) -> str:
         """
         Get sensor reading formatted as human-readable string.
@@ -317,7 +304,6 @@ class Sensor:
 📡 Status: {reading['sensor_status'].upper()}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
-    
     def simulate_sensor_drift(self, drift_amount: float = 0.5):
         """
         Simulate gradual sensor drift (aging/calibration issues).
@@ -330,7 +316,6 @@ class Sensor:
             self.current_reading['humidity'] += random.uniform(-drift_amount, drift_amount)
             self.current_reading['moisture'] += random.uniform(-drift_amount, drift_amount)
             print(f"⚠️  Sensor drift simulated (±{drift_amount})")
-
 
 # ============================================================================
 # UTILITY FUNCTIONS
@@ -453,8 +438,6 @@ Reference Conditions (from historical data):
 • Humidity: {recommendation['reference_humidity']:.1f}%
 • Moisture: {recommendation['reference_moisture']:.1f}%
 """
-
-
 # ============================================================================
 # TESTING
 # ============================================================================
@@ -462,28 +445,21 @@ Reference Conditions (from historical data):
 if __name__ == "__main__":
     print("Testing DataLoader Module")
     print("=" * 60)
-    
     # Test FertilizerDataset
     print("\n1. Loading Dataset...")
     dataset = FertilizerDataset("data/fertilizer_dataset.csv")
-    
     print("\n2. Available Crops:")
     print(dataset.get_all_crops())
-    
     print("\n3. Available Soil Types:")
     print(dataset.get_all_soil_types())
-    
     print("\n4. Available Fertilizers:")
     print(dataset.get_all_fertilizers())
-    
     # Test Sensor
     print("\n5. Initializing Sensor...")
     sensor = Sensor(dataset)
-    
     print("\n6. Getting Sensor Reading:")
     reading = sensor.get_reading()
     print(sensor.get_formatted_reading())
-    
     # Test Recommendation
     print("\n7. Getting Fertilizer Recommendation:")
     recommendation = dataset.get_recommendation(
@@ -496,12 +472,10 @@ if __name__ == "__main__":
     if recommendation:
         print(f"Recommended: {recommendation['fertilizer_name']}")
         print(f"N-P-K: {recommendation['nitrogen']}-{recommendation['phosphorous']}-{recommendation['potassium']}")
-    
     print("\n8. Getting Crop Statistics (Wheat):")
     stats = dataset.get_crop_statistics("Wheat")
     if stats:
         print(f"Temperature range: {stats['temperature_range']}")
         print(f"Common fertilizers: {stats['common_fertilizers']}")
-    
     print("\n" + "=" * 60)
     print("✓ All tests completed!")

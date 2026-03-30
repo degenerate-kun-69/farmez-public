@@ -47,6 +47,11 @@ from dataloader import (
     get_fertilizer_recommendation_from_data,
 )
 
+try:
+    from fertilizer_model.main import orchestrate as advanced_fertilizer_orchestrate
+except Exception:
+    advanced_fertilizer_orchestrate = None
+
 # ============================================================================
 # CONFIGURATION
 # ============================================================================
@@ -153,6 +158,72 @@ sensor = Sensor(dataset)
 npk_data = load_npk_composition(NPK_DATA_PATH)
 
 
+def _normalize_crop_for_icar(crop_type: str) -> str:
+    """Map common crop names to labels expected by the ICAR advisory pipeline."""
+    crop = (crop_type or "").strip().lower()
+    crop_map = {
+        "paddy": "rice",
+        "corn": "maize",
+    }
+    return crop_map.get(crop, crop)
+
+
+def _build_icar_payload(
+    sensor_instance,
+    dataset_instance,
+    stage: str,
+    soil_n: float,
+    soil_p: float,
+    soil_k: float,
+    soil_ph: float,
+    top_k: int,
+) -> Dict[str, Any]:
+    """Build inputs for the ICAR advisory engine using sensor + dataset fallback values."""
+    reading = sensor_instance.get_reading()
+    crop = _normalize_crop_for_icar(reading.get("crop_type", "wheat"))
+    soil_type = str(reading.get("soil_type", "loam") or "loam").lower()
+    temp = float(reading.get("temperature", 25.0) or 25.0)
+    humidity = float(reading.get("humidity", 60.0) or 60.0)
+
+    # Estimate soil NPK from closest historical rows if explicit values are not provided.
+    est_n, est_p, est_k = 50.0, 30.0, 30.0
+    try:
+        if dataset_instance is not None and dataset_instance.df is not None and len(dataset_instance.df) > 0:
+            df = dataset_instance.df
+            exact = df[
+                (df["Soil Type"].str.lower() == soil_type)
+                & (df["Crop Type"].str.lower() == reading.get("crop_type", "").lower())
+            ]
+            sample_df = exact if len(exact) > 0 else df[df["Crop Type"].str.lower() == reading.get("crop_type", "").lower()]
+            if len(sample_df) == 0:
+                sample_df = df
+
+            est_n = float(sample_df["Nitrogen"].median())
+            est_p = float(sample_df["Phosphorous"].median())
+            est_k = float(sample_df["Potassium"].median())
+    except Exception:
+        pass
+
+    n_value = est_n if soil_n < 0 else float(soil_n)
+    p_value = est_p if soil_p < 0 else float(soil_p)
+    k_value = est_k if soil_k < 0 else float(soil_k)
+
+    return {
+        "crop": crop,
+        "stage": (stage or "vegetative").strip().lower(),
+        "soil_type": soil_type,
+        "N": n_value,
+        "P": p_value,
+        "K": k_value,
+        "pH": float(soil_ph),
+        "rainfall_24h": 0.0,
+        "temp": temp,
+        "humidity": humidity,
+        "wind_speed": 10.0,
+        "top_k": int(top_k),
+    }
+
+
 def create_tools(sensor_instance, dataset_instance, npk_data_instance):
     """
     Create LangChain tools with specific dataset/sensor instances.
@@ -251,7 +322,85 @@ Our recommendations are calculated to maximize yield while keeping
 environmental impact within safe limits.
 """
 
-    return [GetWeatherInfo, GetFertilizerRecommendation, GetApplicationSchedule, GetEnvironmentalImpactInfo]
+    @tool
+    def GetICARFertilizerAdvisory(
+        stage: str = "vegetative",
+        soil_n: float = -1.0,
+        soil_p: float = -1.0,
+        soil_k: float = -1.0,
+        soil_ph: float = 6.5,
+        top_k: int = 4,
+    ) -> str:
+        """Run the advanced ICAR-based fertilizer advisory engine.
+
+        Use this tool for fertilizer recommendation queries when you need
+        formula-based recommendations with deficiency, quantity, and timing.
+        If soil_n/soil_p/soil_k are negative, the tool estimates them from
+        the historical dataset and current sensor context.
+        """
+        if advanced_fertilizer_orchestrate is None:
+            return "Advanced ICAR advisory engine is unavailable in this runtime."
+
+        payload = _build_icar_payload(
+            sensor_instance,
+            dataset_instance,
+            stage,
+            soil_n,
+            soil_p,
+            soil_k,
+            soil_ph,
+            top_k,
+        )
+
+        try:
+            result = advanced_fertilizer_orchestrate(payload)
+        except Exception as exc:
+            return f"Advanced ICAR advisory failed: {exc}"
+
+        deficiency = result.get("deficiency_summary", {})
+        recs = result.get("fertilizer_recommendations", [])
+        timing = result.get("timing", [])
+
+        deficiency_lines = []
+        for nutrient, info in deficiency.items():
+            deficiency_lines.append(
+                f"- {nutrient}: {info.get('level', 'unknown')} "
+                f"(deficit {info.get('deficiency_kg_per_ha', 0)} kg/ha)"
+            )
+
+        rec_lines = []
+        for rec in recs:
+            kg = float(rec.get("kg_per_ha", 0) or 0)
+            if kg <= 0:
+                continue
+            rec_lines.append(
+                f"- {str(rec.get('fertilizer', '')).upper()}: {kg:.1f} kg/ha "
+                f"(priority: {rec.get('priority_nutrient', 'N/A')})"
+            )
+
+        timing_lines = [f"- {item.get('message', '')}" for item in timing if item.get("message")]
+
+        advisory_text = result.get("advisory", "")
+        return (
+            f"ICAR-Based Fertilizer Advisory\n"
+            f"Crop: {result.get('crop', payload['crop'])}, Stage: {result.get('stage', payload['stage'])}\n"
+            f"Soil: {result.get('soil_type', payload['soil_type'])}, pH: {result.get('pH', payload['pH'])}\n\n"
+            f"Deficiency Summary:\n"
+            f"{chr(10).join(deficiency_lines) if deficiency_lines else '- Not available'}\n\n"
+            f"Recommended Fertilizers:\n"
+            f"{chr(10).join(rec_lines) if rec_lines else '- No positive-dose recommendations'}\n\n"
+            f"Timing Advice:\n"
+            f"{chr(10).join(timing_lines) if timing_lines else '- Not available'}\n\n"
+            f"Narrative Advisory:\n{advisory_text}"
+        )
+
+    return [
+        GetWeatherInfo,
+        GetICARFertilizerAdvisory,
+        GetFertilizerRecommendation,
+        GetApplicationSchedule,
+        GetEnvironmentalImpactInfo,
+    ]
 
 
 
@@ -346,9 +495,42 @@ environmental impact within safe limits.
 """
 
 
+@tool
+def get_icar_fertilizer_advisory(
+    stage: str = "vegetative",
+    soil_n: float = -1.0,
+    soil_p: float = -1.0,
+    soil_k: float = -1.0,
+    soil_ph: float = 6.5,
+    top_k: int = 4,
+) -> str:
+    """Global ICAR-based advisory tool variant used outside create_tools()."""
+    if advanced_fertilizer_orchestrate is None:
+        return "Advanced ICAR advisory engine is unavailable in this runtime."
+
+    payload = _build_icar_payload(
+        sensor,
+        dataset,
+        stage,
+        soil_n,
+        soil_p,
+        soil_k,
+        soil_ph,
+        top_k,
+    )
+
+    try:
+        result = advanced_fertilizer_orchestrate(payload)
+    except Exception as exc:
+        return f"Advanced ICAR advisory failed: {exc}"
+
+    return result.get("advisory", "No advisory generated.")
+
+
 # Global tools list (used by CLI path via create_agricultural_agent defaults)
 tools = [
     get_weather_info,
+    get_icar_fertilizer_advisory,
     get_fertilizer_recommendation,
     get_application_schedule,
     get_environmental_impact_info,
@@ -387,7 +569,7 @@ def create_agricultural_agent(
         base_url=f"{OLLAMA_BASE_URL}/v1",  # Ollama's OpenAI-compatible endpoint
         api_key="ollama",  # Ollama doesn't need a real key, but API requires something
         model=MODEL_NAME,
-        temperature=0.7,  # Balanced creativity and consistency
+        temperature=0.3,  
         max_tokens=512,  # Context window size (limited by hardware)
     )
 
@@ -396,12 +578,14 @@ def create_agricultural_agent(
     RULES:
         - NEVER ask for crop type, location, or field ID — sensors have this data.
         - For ANY farming question, ALWAYS call tools first, then answer.
+        - For fertilizer recommendation queries, prefer GetICARFertilizerAdvisory first.
 
     MANDATORY TOOL CALL ORDER:
         1. GetWeatherInfo("")
-        2. GetFertilizerRecommendation("")
+        2. GetICARFertilizerAdvisory(...)
         3. GetApplicationSchedule("")
-        4. Answer using results. Warn about risks (rain, over-fertilization). Be concise.
+        4. Optionally call GetFertilizerRecommendation("") to cross-check.
+        5. Answer using results. Warn about risks (rain, over-fertilization). Be concise.
 """
 
     # Create the agent using LangGraph's create_react_agent
