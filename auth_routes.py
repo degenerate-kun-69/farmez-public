@@ -28,12 +28,15 @@ auth_bp = Blueprint('auth', __name__)
 
 @auth_bp.route('/api/auth/register', methods=['POST'])
 def api_register():
-    """Register a new user. Body: {username, email, password}"""
+    """Register a new user. Body: {username, email, password, crop_name, plant_date, soil_type}"""
     data = request.json or {}
     result = register_user(
         username=data.get('username', ''),
         email=data.get('email', ''),
-        password=data.get('password', '')
+        password=data.get('password', ''),
+        crop_name=data.get('crop_name', ''),
+        plant_date=data.get('plant_date', ''),
+        soil_type=data.get('soil_type', ''),
     )
     return jsonify(result), 200 if result['success'] else 400
 
@@ -70,7 +73,7 @@ def api_me():
         session.clear()
         return jsonify({'success': False, 'error': 'User not found'}), 401
     return jsonify({'success': True, 'user': {
-        'id': user['id'],
+        'id': user['user_uuid'],
         'username': user['username'],
         'email': user['email']
     }})

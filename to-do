@@ -1,0 +1,5 @@
+- Database creation - When new user, must ask crop, add planting Date 
+- integrate sensor module readings into model
+- - if any column missing from `expected_columns`, prompt for form-based manual input
+- make dockerfile, docker compose
+- github actions automation

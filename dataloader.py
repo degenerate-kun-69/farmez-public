@@ -8,11 +8,12 @@ This module handles all data loading operations including:
 - Managing dataset updates
 """
 
+import csv
 import pandas as pd
 import numpy as np
 import time
 import random
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Dict, Any, Optional, List
 from pathlib import Path
 
@@ -214,75 +215,217 @@ class FertilizerDataset:
         }
 class Sensor:
     """
-    Simulates sensor readings for agricultural monitoring.
-    In production, this would interface with real IoT sensors.
-    For now, it randomly selects data from the CSV dataset.
+    Reads sensor data from per-sensor CSV files in /sensor.
+    Each CSV is expected to have rows like: timestamp,value
     """
-    def __init__(self, dataset: FertilizerDataset):
+
+    def __init__(self, dataset: FertilizerDataset, sensor_dir: Optional[Path] = None):
         """
         Initialize the sensor with reference to dataset.
-        
+
         Args:
             dataset: FertilizerDataset instance for data source
+            sensor_dir: Optional path to the sensor CSV directory
         """
         self.dataset = dataset
-        self.current_reading = None
-        self.last_reading_time = None
-        self.reading_interval = 60  # Minimum 60 seconds between readings 
-    def get_reading(self, force_new: bool = False) -> Dict[str, Any]:
+        self.sensor_dir = sensor_dir or (Path(__file__).resolve().parent / "sensor")
+        self.expected_columns = ["soil_moisture", "soil_temp", "npk", "soil_pH"]
+        self.optional_columns = ["humidity"]
+        self.current_reading = {}
+        self.last_reading_time = {}
+        self.reading_interval = 60  # Minimum 60 seconds between readings
+        self.manual_inputs = {}
+        self.current_user_id = None
+
+    def set_user_context(self, user_id: Optional[str]) -> None:
+        self.current_user_id = user_id
+
+    def _discover_expected_columns(self) -> List[str]:
+        if not self.sensor_dir.exists():
+            return []
+        return sorted([p.stem for p in self.sensor_dir.glob("*.csv")])
+
+    def _resolve_csv_path(self, column: str) -> Path:
+        if not self.sensor_dir.exists():
+            return self.sensor_dir / f"{column}.csv"
+        exact = self.sensor_dir / f"{column}.csv"
+        if exact.exists():
+            return exact
+        target = column.lower()
+        for candidate in self.sensor_dir.glob("*.csv"):
+            if candidate.stem.lower() == target:
+                return candidate
+        return exact
+
+    def _read_latest_csv_value(self, csv_path: Path) -> Optional[float]:
+        try:
+            with csv_path.open("r", encoding="utf-8") as f:
+                reader = list(csv.reader(f))
+            if not reader:
+                return None
+            last_row = None
+            for row in reader:
+                if row and any(cell.strip() for cell in row):
+                    last_row = row
+            if not last_row:
+                return None
+            value = last_row[-1]
+            return float(value)
+        except Exception:
+            return None
+
+    def _parse_timestamp(self, raw_value: str) -> Optional[datetime]:
+        if not raw_value:
+            return None
+        try:
+            return datetime.fromisoformat(raw_value)
+        except ValueError:
+            pass
+        try:
+            return datetime.strptime(raw_value, "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            return None
+
+    def _read_latest_npk(self, csv_path: Path) -> Optional[Dict[str, Any]]:
+        try:
+            with csv_path.open("r", encoding="utf-8") as f:
+                rows = list(csv.reader(f))
+            if not rows:
+                return None
+            last_row = None
+            for row in rows:
+                if row and any(cell.strip() for cell in row):
+                    last_row = row
+            if not last_row or len(last_row) < 4:
+                return None
+            timestamp_raw = last_row[0].strip()
+            ts = self._parse_timestamp(timestamp_raw)
+            return {
+                "timestamp": timestamp_raw,
+                "datetime": ts,
+                "nitrogen": float(last_row[1]),
+                "phosphorus": float(last_row[2]),
+                "potassium": float(last_row[3]),
+            }
+        except Exception:
+            return None
+
+    def submit_manual_input(self, user_id: str, values: Dict[str, Any]) -> None:
+        if not user_id:
+            return
+        cleaned = {k: values[k] for k in values if values[k] is not None}
+        if not cleaned:
+            return
+        existing = self.manual_inputs.get(user_id, {})
+        existing.update(cleaned)
+        self.manual_inputs[user_id] = existing
+
+    def _load_user_profile(self, user_id: Optional[str]) -> Dict[str, Any]:
+        if not user_id:
+            return {}
+        try:
+            from auth import get_latest_user_event
+        except Exception:
+            return {}
+        latest = get_latest_user_event(user_id)
+        return latest or {}
+
+    def get_reading(self, force_new: bool = False, user_id: Optional[str] = None) -> Dict[str, Any]:
         """
         Get current sensor reading.
-        Returns cached reading if recent, otherwise generates new one.
-        
-        Args:
-            force_new: Force a new reading even if cached one is recent
-            
-        Returns:
-            Dictionary with current sensor data
+        Returns cached reading if recent, otherwise reads from sensor CSVs.
         """
-        # Check if we need a new reading
-        if (not force_new and 
-            self.current_reading is not None and 
-            self.last_reading_time is not None):
-            elapsed = time.time() - self.last_reading_time
-            if elapsed < self.reading_interval:
-                return self.current_reading
-        # Generate new reading from random CSV row
-        if self.dataset.df is None or len(self.dataset.df) == 0:
-            return self._generate_mock_reading()
-        # Select random row from dataset
-        random_row = self.dataset.df.sample(n=1).iloc[0]
-        # Add some realistic noise to sensor readings
-        temp_noise = random.uniform(-1.0, 1.0)
-        humidity_noise = random.uniform(-2.0, 2.0)
-        moisture_noise = random.uniform(-2.0, 2.0)
-        
-        self.current_reading = {
-            'timestamp': datetime.now().isoformat(),
-            'temperature': float(random_row['Temperature']) + temp_noise,
-            'humidity': float(random_row['Humidity']) + humidity_noise,
-            'moisture': float(random_row['Moisture']) + moisture_noise,
-            'soil_type': random_row['Soil Type'],
-            'crop_type': random_row['Crop Type'],
-            'expected_fertilizer': random_row['Fertilizer Name'],  # For validation
-            'sensor_status': 'active',
-            'battery_level': random.randint(60, 100)  # Simulate battery
+        active_user = user_id or self.current_user_id or "anonymous"
+        if not force_new:
+            cached = self.current_reading.get(active_user)
+            last_time = self.last_reading_time.get(active_user)
+            if cached is not None and last_time is not None:
+                elapsed = time.time() - last_time
+                if elapsed < self.reading_interval:
+                    return cached
+
+        sensor_values = {}
+        missing = []
+        npk_payload = None
+        npk_stale = False
+        npk_last_timestamp = None
+        for col in self.expected_columns:
+            csv_path = self._resolve_csv_path(col)
+            if not csv_path.exists():
+                missing.append(col)
+                continue
+            if col == "npk":
+                npk_payload = self._read_latest_npk(csv_path)
+                if npk_payload is None:
+                    missing.append(col)
+                    continue
+                npk_last_timestamp = npk_payload.get("timestamp")
+                npk_datetime = npk_payload.get("datetime")
+                if npk_datetime is None:
+                    missing.append(col)
+                    npk_stale = True
+                else:
+                    npk_stale = (datetime.now() - npk_datetime) >= timedelta(hours=6)
+                    if npk_stale:
+                        missing.append(col)
+                sensor_values[col] = {
+                    "nitrogen": npk_payload["nitrogen"],
+                    "phosphorus": npk_payload["phosphorus"],
+                    "potassium": npk_payload["potassium"],
+                }
+                continue
+
+            value = self._read_latest_csv_value(csv_path)
+            if value is None:
+                missing.append(col)
+                continue
+            sensor_values[col] = value
+
+        for col in self.optional_columns:
+            csv_path = self._resolve_csv_path(col)
+            if not csv_path.exists():
+                continue
+            value = self._read_latest_csv_value(csv_path)
+            if value is None:
+                continue
+            sensor_values[col] = value
+
+        manual_for_user = self.manual_inputs.get(active_user, {})
+        for col in list(missing):
+            if col in manual_for_user:
+                sensor_values[col] = manual_for_user[col]
+                missing.remove(col)
+
+        profile = self._load_user_profile(active_user)
+        crop_name = profile.get("crop_name")
+        soil_type = profile.get("soil_type")
+
+        reading = {
+            "timestamp": datetime.now().isoformat(),
+            "sensor_values": sensor_values,
+            "expected_columns": self.expected_columns,
+            "missing_fields": missing,
+            "requires_manual_input": len(missing) > 0,
+            "soil_type": soil_type,
+            "crop_type": crop_name,
+            "sensor_status": "missing_inputs" if missing else "active",
+            "battery_level": 100,
+            "npk": sensor_values.get("npk"),
+            "npk_requires_manual_input": "npk" in missing,
+            "npk_last_timestamp": npk_last_timestamp,
+            "npk_warning": "Sensor not working, please check" if npk_stale else None,
         }
-        self.last_reading_time = time.time()
-        return self.current_reading
-    def _generate_mock_reading(self) -> Dict[str, Any]:
-        """Generate mock reading when dataset is not available."""
-        return {
-            'timestamp': datetime.now().isoformat(),
-            'temperature': random.uniform(20.0, 38.0),
-            'humidity': random.uniform(40.0, 75.0),
-            'moisture': random.uniform(20.0, 70.0),
-            'soil_type': random.choice(['Sandy', 'Loamy', 'Black', 'Red', 'Clayey']),
-            'crop_type': random.choice(['Wheat', 'Rice', 'Maize', 'Cotton']),
-            'expected_fertilizer': 'Unknown',
-            'sensor_status': 'active',
-            'battery_level': 85
-        }
+
+        if "soil_temp" in sensor_values:
+            reading["temperature"] = float(sensor_values["soil_temp"])
+        if "soil_moisture" in sensor_values:
+            reading["moisture"] = float(sensor_values["soil_moisture"])
+        if "humidity" in sensor_values:
+            reading["humidity"] = float(sensor_values["humidity"])
+
+        self.current_reading[active_user] = reading
+        self.last_reading_time[active_user] = time.time()
+        return reading
     def get_formatted_reading(self) -> str:
         """
         Get sensor reading formatted as human-readable string.
@@ -353,13 +496,21 @@ def get_weather_info_from_sensor(sensor: Sensor) -> str:
     """
     reading = sensor.get_reading()
     
+    temperature = reading.get('temperature')
+    humidity = reading.get('humidity')
+    moisture = reading.get('moisture')
+
+    temp_text = f"{temperature:.1f}°C" if isinstance(temperature, (int, float)) else "--"
+    hum_text = f"{humidity:.1f}%" if isinstance(humidity, (int, float)) else "--"
+    mois_text = f"{moisture:.1f}%" if isinstance(moisture, (int, float)) else "--"
+
     return f"""Current Environmental Conditions:
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 📊 Real-time Sensor Data
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-🌡️  Temperature: {reading['temperature']:.1f}°C
-💧 Humidity: {reading['humidity']:.1f}%
-🌊 Soil Moisture: {reading['moisture']:.1f}%
+🌡️  Temperature: {temp_text}
+💧 Humidity: {hum_text}
+🌊 Soil Moisture: {mois_text}
 🏜️  Soil Type: {reading['soil_type']}
 🌾 Current Crop: {reading['crop_type']}
 
@@ -388,11 +539,18 @@ def get_fertilizer_recommendation_from_data(
         Formatted recommendation string
     """
     reading = sensor.get_reading()
+
+    temperature = reading.get('temperature')
+    humidity = reading.get('humidity')
+    moisture = reading.get('moisture')
+
+    if not isinstance(temperature, (int, float)) or not isinstance(humidity, (int, float)) or not isinstance(moisture, (int, float)):
+        return "⚠️  Unable to generate recommendation. Missing temperature, humidity, or moisture readings."
     
     recommendation = dataset.get_recommendation(
-        temperature=reading['temperature'],
-        humidity=reading['humidity'],
-        moisture=reading['moisture'],
+        temperature=float(temperature),
+        humidity=float(humidity),
+        moisture=float(moisture),
         soil_type=reading['soil_type'],
         crop_type=reading['crop_type']
     )

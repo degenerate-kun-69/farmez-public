@@ -874,6 +874,55 @@ body {
   font-family: var(--mono);
 }
 
+.npk-panel {
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 12px;
+  background: var(--bg-3);
+}
+
+.npk-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.npk-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.npk-warning {
+  font-size: 12px;
+  color: var(--danger);
+  display: none;
+}
+
+.npk-warning.active {
+  display: block;
+}
+
+.npk-values {
+  font-family: var(--mono);
+  color: var(--text);
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+
+.npk-form {
+  display: none;
+  gap: 10px;
+}
+
+.npk-form.active {
+  display: grid;
+}
+
 /* ================================================================
    RESPONSIVE
 ================================================================ */

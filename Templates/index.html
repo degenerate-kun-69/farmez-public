@@ -162,6 +162,32 @@
         <label class="field-label">Password</label>
         <input class="field-input" id="reg-password" type="password" placeholder="min. 6 characters" autocomplete="new-password" required />
       </div>
+      <div class="field-group">
+        <label class="field-label">Crop Name</label>
+        <select class="field-input" id="reg-crop" required>
+          <option value="" selected disabled>Select crop</option>
+          <option value="wheat">Wheat</option>
+          <option value="rice">Rice</option>
+          <option value="cotton">Cotton</option>
+          <option value="maize">Maize</option>
+          <option value="sugarcane">Sugarcane</option>
+        </select>
+      </div>
+      <div class="field-group">
+        <label class="field-label">Planting Date</label>
+        <input class="field-input" id="reg-plant-date" type="date" required />
+      </div>
+      <div class="field-group">
+        <label class="field-label">Soil Type</label>
+        <select class="field-input" id="reg-soil" required>
+          <option value="" selected disabled>Select soil type</option>
+          <option value="loam">Loam</option>
+          <option value="clay loam">Clay loam</option>
+          <option value="sandy loam">Sandy loam</option>
+          <option value="clay">Clay</option>
+          <option value="silty loam">Silty loam</option>
+        </select>
+      </div>
       <div class="auth-error" id="register-error"></div>
       <button class="auth-btn" type="submit" id="register-btn">Create Account</button>
     </form>
@@ -184,6 +210,28 @@
       <div class="sensor-card"><div class="sensor-card-label">Soil Type</div><div class="sensor-card-value" id="m-soil" style="font-size:14px">--</div><div class="sensor-card-unit">&nbsp;</div></div>
       <div class="sensor-card"><div class="sensor-card-label">Crop Type</div><div class="sensor-card-value" id="m-crop" style="font-size:14px">--</div><div class="sensor-card-unit">&nbsp;</div></div>
       <div class="sensor-card"><div class="sensor-card-label">Battery</div><div class="sensor-card-value" id="m-bat">--</div><div class="sensor-card-unit">%</div></div>
+    </div>
+    <div class="npk-panel" id="npk-panel">
+      <div class="npk-header">
+        <div class="npk-title">NPK Readings</div>
+        <div class="npk-warning" id="npk-warning"></div>
+      </div>
+      <div class="npk-values" id="npk-values">N: --  P: --  K: --</div>
+      <form class="npk-form" id="npk-form" onsubmit="submitNpk(event)">
+        <div class="field-group">
+          <label class="field-label">Nitrogen (N)</label>
+          <input class="field-input" id="npk-n" type="number" step="any" />
+        </div>
+        <div class="field-group">
+          <label class="field-label">Phosphorus (P)</label>
+          <input class="field-input" id="npk-p" type="number" step="any" />
+        </div>
+        <div class="field-group">
+          <label class="field-label">Potassium (K)</label>
+          <input class="field-input" id="npk-k" type="number" step="any" />
+        </div>
+        <button class="auth-btn" type="submit">Submit NPK</button>
+      </form>
     </div>
   </div>
 </div>
@@ -208,6 +256,22 @@
     </div>
     <div class="rag-chart-wrap">
       <img id="rag-token-chart" alt="RAG token metrics chart" />
+    </div>
+  </div>
+</div>
+
+<!-- Manual Sensor Input Modal -->
+<div class="modal-overlay" id="manual-sensor-modal" onclick="closeManualSensorModal(event)">
+  <div class="sensor-modal">
+    <div class="modal-header">
+      <div class="modal-title">Manual Sensor Input Required</div>
+      <button class="modal-close" onclick="closeManualSensorModalBtn()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body" id="manual-sensor-body">
+      <p class="modal-subtext">Some sensor CSV files are missing. Enter values to continue.</p>
+      <form id="manual-sensor-form" onsubmit="submitManualSensorInput(event)"></form>
     </div>
   </div>
 </div>

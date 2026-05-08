@@ -12,6 +12,10 @@ let mediaRecorder, audioChunks = [], isRecording = false;
 let sensorPollInterval = null;
 let isStreaming = false;
 let ragSetupLoaded = false;
+let userLocation = null;
+let weatherFillInProgress = false;
+let lastWeatherFetchAt = 0;
+let ttsEnabled = true;
 
 /* ================================================================
    AUTH
@@ -61,11 +65,21 @@ async function handleRegister(e) {
   const username = document.getElementById('reg-username').value.trim();
   const email    = document.getElementById('reg-email').value.trim();
   const password = document.getElementById('reg-password').value;
+  const cropName = document.getElementById('reg-crop').value.trim();
+  const plantDate = document.getElementById('reg-plant-date').value;
+  const soilType = document.getElementById('reg-soil').value;
   try {
     const res = await fetch(`${API}/api/auth/register`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({username, email, password})
+      body: JSON.stringify({
+        username,
+        email,
+        password,
+        crop_name: cropName,
+        plant_date: plantDate,
+        soil_type: soilType
+      })
     });
     const data = await res.json();
     if (data.success) {
@@ -97,6 +111,7 @@ function enterApp() {
   const initial = (currentUser.username || '?')[0].toUpperCase();
   document.getElementById('user-avatar-letter').textContent = initial;
   document.getElementById('user-display-name').textContent  = currentUser.username || 'User';
+  requestLocationPermission();
   // start sensor polling
   fetchSensor();
   sensorPollInterval = setInterval(fetchSensor, 60000);
@@ -185,9 +200,10 @@ async function checkSession() {
 /* ================================================================
    SENSOR
 ================================================================ */
-async function fetchSensor() {
+async function fetchSensor(forceNew = false) {
   try {
-    const res = await fetch(`${API}/api/sensor`);
+    const url = forceNew ? `${API}/api/sensor?force_new=true` : `${API}/api/sensor`;
+    const res = await fetch(url);
     const d   = await res.json();
     if (d.success && d.data) {
       const s    = d.data;
@@ -206,6 +222,22 @@ async function fetchSensor() {
       document.getElementById('m-soil').textContent = s.soil_type || '--';
       document.getElementById('m-crop').textContent = s.crop_type || '--';
       document.getElementById('m-bat').textContent  = s.battery_level || '--';
+
+      updateNpkDisplay(s);
+
+      const missing = Array.isArray(s.missing_fields) ? s.missing_fields : [];
+      const npkMissing = s.npk_requires_manual_input || missing.includes('npk');
+      if (npkMissing) {
+        showNpkWarning(s.npk_warning || 'Sensor not working, please check');
+      } else {
+        hideNpkWarning();
+      }
+
+      const weatherFilled = await autoFillMissingFromWeather(missing, s);
+      const remainingMissing = missing.filter((field) => field !== 'npk' && !weatherFilled.includes(field));
+      if (s.requires_manual_input && remainingMissing.length > 0) {
+        showManualSensorModal(remainingMissing);
+      }
     }
   } catch(e) {}
 }
@@ -219,6 +251,203 @@ function closeSensorModalBtn() {
 }
 function closeSensorModal(e) {
   if (e.target === document.getElementById('sensor-modal-overlay')) closeSensorModalBtn();
+}
+
+function requestLocationPermission() {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      userLocation = {
+        lat: pos.coords.latitude,
+        lon: pos.coords.longitude
+      };
+    },
+    () => {},
+    { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 }
+  );
+}
+
+async function fetchWeatherForLocation() {
+  if (!userLocation) return null;
+  const { lat, lon } = userLocation;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,relative_humidity_2m&hourly=soil_temperature_0cm,soil_moisture_0_7cm&forecast_days=1&timezone=auto`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (e) {
+    return null;
+  }
+}
+
+async function autoFillMissingFromWeather(missingFields, sensorData) {
+  if (!userLocation || weatherFillInProgress) return [];
+  const targets = missingFields.filter((field) => field === 'soil_temp' || field === 'soil_moisture');
+  if (!Number.isFinite(sensorData?.humidity)) {
+    targets.push('humidity');
+  }
+  if (targets.length === 0) return [];
+
+  const now = Date.now();
+  if (now - lastWeatherFetchAt < 120000) return [];
+
+  weatherFillInProgress = true;
+  lastWeatherFetchAt = now;
+
+  const payload = await fetchWeatherForLocation();
+  weatherFillInProgress = false;
+  if (!payload) return [];
+
+  const values = {};
+  const current = payload.current || {};
+  const hourly = payload.hourly || {};
+  const hourlyTemp = Array.isArray(hourly.soil_temperature_0cm) ? hourly.soil_temperature_0cm[0] : null;
+  const hourlyMoisture = Array.isArray(hourly.soil_moisture_0_7cm) ? hourly.soil_moisture_0_7cm[0] : null;
+
+  if (targets.includes('soil_temp')) {
+    const tempValue = Number.isFinite(hourlyTemp) ? hourlyTemp : current.temperature_2m;
+    if (Number.isFinite(tempValue)) values.soil_temp = Number(tempValue);
+  }
+
+  if (targets.includes('soil_moisture') && Number.isFinite(hourlyMoisture)) {
+    values.soil_moisture = Number(hourlyMoisture);
+  }
+
+  if (targets.includes('humidity')) {
+    const humidityValue = current.relative_humidity_2m;
+    if (Number.isFinite(humidityValue)) values.humidity = Number(humidityValue);
+  }
+
+  if (Object.keys(values).length === 0) return [];
+
+  try {
+    const res = await fetch(`${API}/api/sensor/manual-input`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values })
+    });
+    const data = await res.json();
+    if (data.success) {
+      setTimeout(() => fetchSensor(true), 2000);
+      return Object.keys(values);
+    }
+  } catch (e) {}
+
+  return [];
+}
+
+function showManualSensorModal(missingFields) {
+  const overlay = document.getElementById('manual-sensor-modal');
+  const form = document.getElementById('manual-sensor-form');
+  form.innerHTML = '';
+  missingFields.forEach((field) => {
+    const label = document.createElement('label');
+    label.className = 'field-label';
+    label.textContent = field.replace(/_/g, ' ');
+
+    const input = document.createElement('input');
+    input.className = 'field-input';
+    input.type = 'number';
+    input.step = 'any';
+    input.required = true;
+    input.name = field;
+
+    const group = document.createElement('div');
+    group.className = 'field-group';
+    group.appendChild(label);
+    group.appendChild(input);
+    form.appendChild(group);
+  });
+
+  const submit = document.createElement('button');
+  submit.className = 'auth-btn';
+  submit.type = 'submit';
+  submit.textContent = 'Submit Values';
+  form.appendChild(submit);
+
+  overlay.classList.add('show');
+}
+
+function updateNpkDisplay(sensorData) {
+  const npk = sensorData?.npk || {};
+  const nVal = Number.isFinite(npk.nitrogen) ? npk.nitrogen.toFixed(1) : '--';
+  const pVal = Number.isFinite(npk.phosphorus) ? npk.phosphorus.toFixed(1) : '--';
+  const kVal = Number.isFinite(npk.potassium) ? npk.potassium.toFixed(1) : '--';
+  document.getElementById('npk-values').textContent = `N: ${nVal}  P: ${pVal}  K: ${kVal}`;
+}
+
+function showNpkWarning(message) {
+  const warning = document.getElementById('npk-warning');
+  const form = document.getElementById('npk-form');
+  warning.textContent = `⚠ ${message}`;
+  warning.classList.add('active');
+  form.classList.add('active');
+}
+
+function hideNpkWarning() {
+  const warning = document.getElementById('npk-warning');
+  const form = document.getElementById('npk-form');
+  warning.textContent = '';
+  warning.classList.remove('active');
+  form.classList.remove('active');
+}
+
+async function submitNpk(e) {
+  e.preventDefault();
+  const nVal = document.getElementById('npk-n').value;
+  const pVal = document.getElementById('npk-p').value;
+  const kVal = document.getElementById('npk-k').value;
+  if (nVal === '' || pVal === '' || kVal === '') return;
+
+  try {
+    const res = await fetch(`${API}/api/sensor/npk`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nitrogen: Number(nVal),
+        phosphorus: Number(pVal),
+        potassium: Number(kVal)
+      })
+    });
+    const data = await res.json();
+    if (data.success) {
+      document.getElementById('npk-n').value = '';
+      document.getElementById('npk-p').value = '';
+      document.getElementById('npk-k').value = '';
+      hideNpkWarning();
+      fetchSensor();
+    }
+  } catch(e) {}
+}
+
+function closeManualSensorModalBtn() {
+  document.getElementById('manual-sensor-modal').classList.remove('show');
+}
+
+function closeManualSensorModal(e) {
+  if (e.target === document.getElementById('manual-sensor-modal')) closeManualSensorModalBtn();
+}
+
+async function submitManualSensorInput(e) {
+  e.preventDefault();
+  const form = document.getElementById('manual-sensor-form');
+  const values = {};
+  Array.from(form.elements).forEach((el) => {
+    if (el.name) values[el.name] = el.value === '' ? null : Number(el.value);
+  });
+
+  try {
+    const res = await fetch(`${API}/api/sensor/manual-input`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values })
+    });
+    const data = await res.json();
+    if (data.success) {
+      closeManualSensorModalBtn();
+      setTimeout(() => fetchSensor(true), 2000);
+    }
+  } catch(e) {}
 }
 
 /* ================================================================
@@ -425,6 +654,9 @@ function appendMessage(sender, content, save = true) {
     }
   }
   scrollToBottom();
+  if (sender === 'ai') {
+    speakText(content);
+  }
   return wrapper;
 }
 
@@ -556,6 +788,7 @@ async function sendMessage() {
       chats[currentChatId].updatedAt = new Date().toISOString();
     }
     updateChatList();
+    speakText(fullText);
   } catch(err) {
     streamBubble.innerHTML = renderMarkdown('⚠️ Cannot connect to server. Make sure Flask is running.');
     currentMessages.push({ sender: 'ai', content: '⚠️ Cannot connect to server. Make sure Flask is running.' });
@@ -625,12 +858,24 @@ async function startRecording() {
     };
 
     mediaRecorder.start();
-    setTimeout(() => { if (isRecording) mediaRecorder.stop(); }, 10000);
+    setTimeout(() => { if (isRecording) mediaRecorder.stop(); }, 30000);
   } catch(e) {
     alert('Microphone error: ' + e.message);
     isRecording = false;
     document.getElementById('audio-btn').classList.remove('recording');
   }
+}
+
+function speakText(text) {
+  if (!ttsEnabled || !window.speechSynthesis || !text) return;
+  const clean = String(text).replace(/\s+/g, ' ').trim();
+  if (!clean) return;
+  const utterance = new SpeechSynthesisUtterance(clean);
+  utterance.lang = 'en-IN';
+  utterance.rate = 1.0;
+  utterance.pitch = 1.0;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(utterance);
 }
 
 /* ================================================================

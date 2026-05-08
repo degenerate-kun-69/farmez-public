@@ -266,14 +266,21 @@ def create_tools(sensor_instance, dataset_instance, npk_data_instance):
         7-40 days, weather-based precautions, and current condition assessment.
         Pass the number of days to look ahead (default: 7)."""
         reading = sensor_instance.get_reading()
+        temperature = reading.get('temperature')
+        humidity = reading.get('humidity')
+        moisture = reading.get('moisture')
+
+        temp_text = f"{temperature:.1f}°C" if isinstance(temperature, (int, float)) else "--"
+        hum_text = f"{humidity:.1f}%" if isinstance(humidity, (int, float)) else "--"
+        mois_text = f"{moisture:.1f}%" if isinstance(moisture, (int, float)) else "--"
         return f"""Fertilizer Application Schedule (Next {days_ahead} Days):
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 📅 CURRENT CONDITIONS:
 • Crop: {reading['crop_type']}
-• Temperature: {reading['temperature']:.1f}°C
-• Humidity: {reading['humidity']:.1f}%
-• Soil Moisture: {reading['moisture']:.1f}%
+• Temperature: {temp_text}
+• Humidity: {hum_text}
+• Soil Moisture: {mois_text}
 
 ⏰ OPTIMAL APPLICATION TIME:
 • Best Time: Early morning (6-8 AM) or Late evening (4-6 PM)
@@ -294,8 +301,8 @@ def create_tools(sensor_instance, dataset_instance, npk_data_instance):
 ✓ Calibrate equipment before each application
 
 🌦️  WEATHER CONSIDERATIONS:
-• Current moisture ({reading['moisture']:.1f}%) is {'ADEQUATE' if reading['moisture'] > 35 else 'LOW'}
-• Current temperature ({reading['temperature']:.1f}°C) is {'SUITABLE' if 20 < reading['temperature'] < 32 else 'EXTREME'}
+• Current moisture ({mois_text}) is {'ADEQUATE' if isinstance(moisture, (int, float)) and moisture > 35 else 'LOW'}
+• Current temperature ({temp_text}) is {'SUITABLE' if isinstance(temperature, (int, float)) and 20 < temperature < 32 else 'EXTREME'}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
 

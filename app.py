@@ -20,6 +20,7 @@ import json
 import re
 import sqlite3
 import importlib.util
+import csv
 from dotenv import load_dotenv
 load_dotenv() 
 from flask import Flask, request, jsonify, render_template, send_from_directory, Response, stream_with_context
@@ -316,8 +317,13 @@ def health_check():
 def get_sensor_data():
     """Get current sensor readings."""
     try:
+        current_user = get_current_user()
+        if not current_user:
+            return jsonify({'success': False, 'error': 'Authentication required'}), 401
+        user_id = current_user.get('user_uuid') or current_user.get('id')
+        sensor.set_user_context(user_id)
         force_new = request.args.get('force_new', 'false').lower() == 'true'
-        reading = sensor.get_reading(force_new=force_new)
+        reading = sensor.get_reading(force_new=force_new, user_id=user_id)
         return jsonify({
             'success': True,
             'data': reading,
@@ -329,6 +335,76 @@ def get_sensor_data():
             'success': False,
             'error': str(e)
         }), 500
+
+
+@app.route('/api/sensor/manual-input', methods=['POST'])
+@login_required
+def submit_sensor_manual_input():
+    """Submit manual sensor values when CSV inputs are missing."""
+    try:
+        current_user = get_current_user()
+        if not current_user:
+            return jsonify({'success': False, 'error': 'Authentication required'}), 401
+        user_id = current_user.get('user_uuid') or current_user.get('id')
+
+        payload = request.json or {}
+        values = payload.get('values') or {}
+        if not isinstance(values, dict) or not values:
+            return jsonify({'success': False, 'error': 'values payload is required'}), 400
+
+        sensor.submit_manual_input(user_id, values)
+
+        sensor_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sensor")
+        os.makedirs(sensor_dir, exist_ok=True)
+        for key, raw_value in values.items():
+            if raw_value is None:
+                continue
+            try:
+                numeric_value = float(raw_value)
+            except ValueError:
+                continue
+            csv_path = os.path.join(sensor_dir, f"{key}.csv")
+            with open(csv_path, "a", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow([datetime.now().isoformat(), numeric_value])
+        return jsonify({'success': True})
+    except Exception as e:
+        logger.error(f"Error submitting manual sensor input: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/sensor/npk', methods=['POST'])
+@login_required
+def submit_npk_values():
+    """Persist manual NPK values to sensor/npk.csv with timestamp."""
+    try:
+        payload = request.json or {}
+        n_val = payload.get('nitrogen')
+        p_val = payload.get('phosphorus')
+        k_val = payload.get('potassium')
+
+        if n_val is None or p_val is None or k_val is None:
+            return jsonify({'success': False, 'error': 'nitrogen, phosphorus, potassium are required'}), 400
+
+        try:
+            n_val = float(n_val)
+            p_val = float(p_val)
+            k_val = float(k_val)
+        except ValueError:
+            return jsonify({'success': False, 'error': 'NPK values must be numeric'}), 400
+
+        sensor_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sensor")
+        os.makedirs(sensor_dir, exist_ok=True)
+        npk_path = os.path.join(sensor_dir, "npk.csv")
+
+        with open(npk_path, "a", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow([datetime.now().isoformat(), n_val, p_val, k_val])
+
+        return jsonify({'success': True})
+    except Exception as e:
+        logger.error(f"Error submitting NPK values: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 
 @app.route('/api/rag-metrics/setup', methods=['GET'])
@@ -394,6 +470,11 @@ def rag_metrics_tokens_png():
 def get_recommendation():
     """Get fertilizer recommendation based on current or custom parameters."""
     try:
+        current_user = get_current_user()
+        if not current_user:
+            return jsonify({'success': False, 'error': 'Authentication required'}), 401
+        user_id = current_user.get('user_uuid') or current_user.get('id')
+        sensor.set_user_context(user_id)
         if request.method == 'POST':
             data = request.json
             # Allow custom parameters
@@ -409,14 +490,26 @@ def get_recommendation():
                 )
             else:
                 # Use current sensor reading
-                reading = sensor.get_reading()
+                reading = sensor.get_reading(user_id=user_id)
+                if reading.get('requires_manual_input'):
+                    return jsonify({
+                        'success': False,
+                        'error': 'Manual sensor input required',
+                        'missing_fields': reading.get('missing_fields', []),
+                    }), 409
                 recommendation = dataset.get_recommendation(
                     reading['temperature'], reading['humidity'], 
                     reading['moisture'], reading['soil_type'], reading['crop_type']
                 )
         else:
             # GET request - use current sensor reading
-            reading = sensor.get_reading()
+            reading = sensor.get_reading(user_id=user_id)
+            if reading.get('requires_manual_input'):
+                return jsonify({
+                    'success': False,
+                    'error': 'Manual sensor input required',
+                    'missing_fields': reading.get('missing_fields', []),
+                }), 409
             recommendation = dataset.get_recommendation(
                 reading['temperature'], reading['humidity'],
                 reading['moisture'], reading['soil_type'], reading['crop_type']
@@ -476,6 +569,8 @@ def chat():
 
         username = current_user.get('username', '').strip().lower()
         history = get_or_load_runtime_history(username, session_id)
+        user_id = current_user.get('user_uuid') or current_user.get('id')
+        sensor.set_user_context(user_id)
         
         # Invoke agent with full conversation history for proper RAG context
         logger.info(f"Processing message from session {session_id}: {user_message[:50]}...")
@@ -553,6 +648,8 @@ def chat_stream():
 
         username = current_user.get('username', '').strip().lower()
         history = get_or_load_runtime_history(username, session_id)
+        user_id = current_user.get('user_uuid') or current_user.get('id')
+        sensor.set_user_context(user_id)
 
         history_messages = []
         for exchange in history:
@@ -718,6 +815,10 @@ def fertilizer_advisory():
         if not data:
             return jsonify({'success': False, 'error': 'Request body is required'}), 400
 
+        current_user = get_current_user()
+        if current_user:
+            user_id = current_user.get('user_uuid') or current_user.get('id')
+            sensor.set_user_context(user_id)
         result = fertilizer_orchestrate(data)
         return jsonify({'success': True, **result})
 
