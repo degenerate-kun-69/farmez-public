@@ -47,6 +47,10 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
         Quick Recommendation
       </button>
+      <button class="sidebar-footer-btn" onclick="openRagMetricsModal()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="12" width="3" height="6"/><rect x="12" y="9" width="3" height="9"/><rect x="17" y="6" width="3" height="12"/></svg>
+        RAG Metrics
+      </button>
       <button class="sidebar-footer-btn danger" onclick="handleLogout()">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
         Sign Out
@@ -180,6 +184,30 @@
       <div class="sensor-card"><div class="sensor-card-label">Soil Type</div><div class="sensor-card-value" id="m-soil" style="font-size:14px">--</div><div class="sensor-card-unit">&nbsp;</div></div>
       <div class="sensor-card"><div class="sensor-card-label">Crop Type</div><div class="sensor-card-value" id="m-crop" style="font-size:14px">--</div><div class="sensor-card-unit">&nbsp;</div></div>
       <div class="sensor-card"><div class="sensor-card-label">Battery</div><div class="sensor-card-value" id="m-bat">--</div><div class="sensor-card-unit">%</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="rag-metrics-modal-overlay" onclick="closeRagMetricsModal(event)">
+  <div class="sensor-modal rag-metrics-modal">
+    <div class="modal-header">
+      <div class="modal-title">RAG Metrics Dashboard</div>
+      <button class="modal-close" onclick="closeRagMetricsModalBtn()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="rag-toolbar">
+      <label for="rag-model-select">Model</label>
+      <select id="rag-model-select"></select>
+      <button class="new-chat-btn" id="rag-run-btn" onclick="runRagEvaluation()">Run Evaluation</button>
+    </div>
+    <div class="rag-meta" id="rag-meta">Loading setup...</div>
+    <div class="rag-summary-grid" id="rag-summary-grid"></div>
+    <div class="rag-chart-wrap">
+      <img id="rag-quality-chart" alt="RAG quality metrics chart" />
+    </div>
+    <div class="rag-chart-wrap">
+      <img id="rag-token-chart" alt="RAG token metrics chart" />
     </div>
   </div>
 </div>

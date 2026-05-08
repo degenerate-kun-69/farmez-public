@@ -46,6 +46,7 @@ from dataloader import (
 
 # Import agent creation from main.py
 from main import create_agricultural_agent
+import rag_metrics_server as rag_metrics
 
 # Import the fertilizer advisory orchestrator from fertilizer_model/main.py.
 # We use importlib so the name 'main' here doesn't shadow the root main.py.
@@ -328,6 +329,65 @@ def get_sensor_data():
             'success': False,
             'error': str(e)
         }), 500
+
+
+@app.route('/api/rag-metrics/setup', methods=['GET'])
+@login_required
+def rag_metrics_setup():
+    """Return hardcoded scenario/prompt and available models for GUI selection."""
+    try:
+        return jsonify({
+            'success': True,
+            'data': rag_metrics.get_default_setup(),
+        })
+    except Exception as e:
+        logger.error(f"Error loading RAG metrics setup: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/rag-metrics/evaluate', methods=['POST'])
+@login_required
+def rag_metrics_evaluate():
+    """Run RAG evaluation for a selected model and return summary stats."""
+    try:
+        payload = request.json or {}
+        model_name = str(payload.get('model') or rag_metrics.MODEL_NAME)
+        refresh = bool(payload.get('refresh', True))
+        data = rag_metrics.get_cached_metrics(model_name, force_refresh=refresh)
+        return jsonify({'success': True, 'data': data})
+    except Exception as e:
+        logger.error(f"Error evaluating RAG metrics: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/rag-metrics/quality.png', methods=['GET'])
+@login_required
+def rag_metrics_quality_png():
+    """Return quality chart PNG for selected model."""
+    try:
+        model_name = request.args.get('model', rag_metrics.MODEL_NAME)
+        refresh = request.args.get('refresh', 'false').lower() == 'true'
+        metrics_data = rag_metrics.get_cached_metrics(model_name, force_refresh=refresh)
+        image = rag_metrics._quality_chart(metrics_data)
+        return Response(image, mimetype='image/png')
+    except Exception as e:
+        logger.error(f"Error generating quality chart: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/rag-metrics/tokens.png', methods=['GET'])
+@login_required
+def rag_metrics_tokens_png():
+    """Return token usage chart PNG for selected model."""
+    try:
+        model_name = request.args.get('model', rag_metrics.MODEL_NAME)
+        refresh = request.args.get('refresh', 'false').lower() == 'true'
+        metrics_data = rag_metrics.get_cached_metrics(model_name, force_refresh=refresh)
+        image = rag_metrics._token_chart(metrics_data)
+        return Response(image, mimetype='image/png')
+    except Exception as e:
+        logger.error(f"Error generating token chart: {e}", exc_info=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 @app.route('/api/recommendation', methods=['GET', 'POST'])
 @login_required
@@ -929,6 +989,10 @@ if __name__ == '__main__':
     print("  - GET  /api/crops            - Available crops")
     print("  - GET  /api/fertilizers      - Available fertilizers")
     print("  - POST /api/advisory         - Full fertilizer advisory")
+    print("  - GET  /api/rag-metrics/setup     - RAG eval hardcoded setup + models")
+    print("  - POST /api/rag-metrics/evaluate  - Run RAG eval for selected model")
+    print("  - GET  /api/rag-metrics/quality.png - Quality metrics chart")
+    print("  - GET  /api/rag-metrics/tokens.png  - Token usage chart")
     print("=" * 60)
     
     # Run Flask app in HTTP mode only

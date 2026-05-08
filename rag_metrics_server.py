@@ -3,11 +3,14 @@
 import io
 import os
 import re
+import copy
+import subprocess
+import math
 from datetime import datetime, timezone
 from statistics import mean
 from typing import Any, Dict, List, Tuple
 
-from flask import Flask, Response, jsonify
+from flask import Flask, Response, jsonify, request
 
 import matplotlib
 matplotlib.use("Agg")
@@ -20,19 +23,26 @@ except Exception:  # pragma: no cover - dependency may be missing locally
 
 try:
     from ragas import evaluate
-    from ragas.llms import LangchainLLMWrapper
-    from ragas.metrics.collections import answer_relevancy, context_precision, context_recall, faithfulness
+    from ragas.llms import llm_factory
+    from ragas.metrics import (
+        faithfulness,
+        context_precision,
+        context_recall,
+        answer_relevancy,
+    )
+    from ragas.embeddings.base import embedding_factory
     from datasets import Dataset
-    from langchain_openai import ChatOpenAI
+    from openai import OpenAI
 except Exception:  # pragma: no cover - dependency may be missing locally
     evaluate = None
-    LangchainLLMWrapper = None
-    answer_relevancy = None
+    llm_factory = None
+    faithfulness = None
     context_precision = None
     context_recall = None
-    faithfulness = None
+    answer_relevancy = None
+    embedding_factory = None
     Dataset = None
-    ChatOpenAI = None
+    OpenAI = None
 
 from dataloader import (
     FertilizerDataset,
@@ -52,7 +62,30 @@ NPK_DATA_PATH = "data/fertilizer_npk_values.json"
 UPDATE_INTERVAL = 900
 CACHE_TTL_SECONDS = 60
 
+STANDARD_SCENARIO = {
+    "crop": "Wheat",
+    "soil_type": "Loamy",
+    "temperature": 32.0,
+    "humidity": 30.0,
+    "moisture": 44.0,
+    "nitrogen": 8.0,
+    "phosphorous": 8.0,
+    "potassium": 14.0,
+}
+
+STANDARD_USER_PROMPT = (
+    "give me fertilizer recommendations for my crop with crop being wheat, "
+    "NPK values 8,8,14, temp 32C, humidity 30% and soil moisture 44%"
+)
+
 EVAL_PROMPTS = [
+    {
+        "question": STANDARD_USER_PROMPT,
+        "ground_truth": (
+            "Return a fertilizer recommendation grounded in wheat context with "
+            "N=8, P=8, K=14, temperature 32C, humidity 30%, and soil moisture 44%."
+        ),
+    },
     {
         "question": "Summarize current weather, soil moisture and crop type in 3 bullet points.",
         "ground_truth": "Include temperature, humidity, moisture, soil type, and crop type from tool output.",
@@ -75,7 +108,59 @@ EVAL_PROMPTS = [
     },
 ]
 
-_METRICS_CACHE: Dict[str, Any] = {"generated_at_ts": 0.0, "data": None}
+_METRICS_CACHE: Dict[str, Dict[str, Any]] = {}
+
+
+def get_available_models() -> List[str]:
+    """Return local Ollama model names (best-effort)."""
+    try:
+        result = subprocess.run(
+            ["ollama", "list"], capture_output=True, text=True, check=False
+        )
+        if result.returncode != 0 or not result.stdout.strip():
+            return [MODEL_NAME]
+
+        models: List[str] = []
+        lines = result.stdout.splitlines()
+        for line in lines[1:]:
+            line = line.strip()
+            if not line:
+                continue
+            model = line.split()[0]
+            if model:
+                models.append(model)
+
+        if not models:
+            return [MODEL_NAME]
+        return models
+    except Exception:
+        return [MODEL_NAME]
+
+
+def _model_for_litellm(model_name: str) -> str:
+    model_name = (model_name or "").strip()
+    if not model_name:
+        return MODEL_NAME
+    if "/" in model_name:
+        return model_name
+    return f"ollama/{model_name}"
+
+
+def _model_for_openai(model_name: str) -> str:
+    model_name = (model_name or "").strip()
+    if not model_name:
+        return MODEL_NAME.removeprefix("ollama/")
+    return model_name.removeprefix("ollama/")
+
+
+def get_default_setup() -> Dict[str, Any]:
+    """Expose hardcoded prompt and scenario used by evaluation."""
+    return {
+        "default_model": MODEL_NAME,
+        "available_models": get_available_models(),
+        "standard_prompt": STANDARD_USER_PROMPT,
+        "scenario": STANDARD_SCENARIO,
+    }
 
 
 def _norm_words(text: str) -> List[str]:
@@ -94,6 +179,15 @@ def _safe_mean(values: List[float]) -> float:
     return mean(values) if values else 0.0
 
 
+def _safe_score(value: Any) -> float:
+    """Convert metric values to finite floats; fallback to 0.0 for NaN/None/invalid."""
+    try:
+        x = float(value)
+    except Exception:
+        return 0.0
+    return x if math.isfinite(x) else 0.0
+
+
 def _usage_value(usage_obj: Any, key: str) -> int:
     value = getattr(usage_obj, key, None)
     if value is None and isinstance(usage_obj, dict):
@@ -103,46 +197,76 @@ def _usage_value(usage_obj: Any, key: str) -> int:
 
 def _collect_tool_values() -> Dict[str, str]:
     dataset = FertilizerDataset(DATASET_PATH, UPDATE_INTERVAL)
-    sensor = Sensor(dataset)
     npk_data = load_npk_composition(NPK_DATA_PATH)
 
-    outputs: Dict[str, str] = {}
-    try:
-        outputs["GetWeatherInfo"] = get_weather_info_from_sensor(sensor)
-    except Exception as exc:
-        outputs["GetWeatherInfo"] = f"Tool error: {exc}"
+    scenario = STANDARD_SCENARIO
+    crop = scenario["crop"]
+    soil_type = scenario["soil_type"]
+    temperature = float(scenario["temperature"])
+    humidity = float(scenario["humidity"])
+    moisture = float(scenario["moisture"])
+    nitrogen = float(scenario["nitrogen"])
+    phosphorous = float(scenario["phosphorous"])
+    potassium = float(scenario["potassium"])
 
-    try:
-        outputs["GetFertilizerRecommendation"] = get_fertilizer_recommendation_from_data(
-            sensor, dataset, npk_data
+    recommendation_text = "No recommendation available for the provided scenario."
+    if dataset.df is not None and len(dataset.df) > 0:
+        df = dataset.df.copy()
+        crop_df = df[df["Crop Type"].str.lower() == crop.lower()]
+        search_df = crop_df if len(crop_df) > 0 else df
+        search_df = search_df.copy()
+        search_df["distance"] = (
+            ((search_df["Temperature"] - temperature) / 10.0) ** 2
+            + ((search_df["Humidity"] - humidity) / 20.0) ** 2
+            + ((search_df["Moisture"] - moisture) / 20.0) ** 2
+            + ((search_df["Nitrogen"] - nitrogen) / 15.0) ** 2
+            + ((search_df["Phosphorous"] - phosphorous) / 15.0) ** 2
+            + ((search_df["Potassium"] - potassium) / 15.0) ** 2
         )
-    except Exception as exc:
-        outputs["GetFertilizerRecommendation"] = f"Tool error: {exc}"
+        best_match = search_df.loc[search_df["distance"].idxmin()]
 
-    try:
-        reading = sensor.get_reading()
-        crop_type = reading.get("crop_type", "unknown")
-        temperature = float(reading.get("temperature", 0.0) or 0.0)
-        humidity = float(reading.get("humidity", 0.0) or 0.0)
-        moisture = float(reading.get("moisture", 0.0) or 0.0)
-        outputs["GetApplicationSchedule"] = f"""Fertilizer Application Schedule (Next 7 Days):
-• Crop: {crop_type}
-• Temperature: {temperature:.1f}°C
+        fert_name = str(best_match["Fertilizer Name"])
+        recommendation_text = (
+            f"Recommended Fertilizer: {fert_name}\n"
+            f"Suggested NPK target (input): N={nitrogen:.0f}, P={phosphorous:.0f}, K={potassium:.0f}\n"
+            f"Matched record crop: {best_match['Crop Type']}, soil: {best_match['Soil Type']}\n"
+            f"Matched record values: Temperature={float(best_match['Temperature']):.1f}C, "
+            f"Humidity={float(best_match['Humidity']):.1f}%, Moisture={float(best_match['Moisture']):.1f}%\n"
+            f"Matched record NPK: N={float(best_match['Nitrogen']):.0f}, "
+            f"P={float(best_match['Phosphorous']):.0f}, K={float(best_match['Potassium']):.0f}"
+        )
+
+    outputs: Dict[str, str] = {}
+    outputs["GetWeatherInfo"] = (
+        f"Current scenario weather and field status:\n"
+        f"- Crop: {crop}\n"
+        f"- Soil Type: {soil_type}\n"
+        f"- Temperature: {temperature:.1f}C\n"
+        f"- Humidity: {humidity:.1f}%\n"
+        f"- Soil Moisture: {moisture:.1f}%\n"
+        f"- Soil NPK: N={nitrogen:.0f}, P={phosphorous:.0f}, K={potassium:.0f}"
+    )
+
+    outputs["GetFertilizerRecommendation"] = recommendation_text
+
+    outputs["GetApplicationSchedule"] = f"""Fertilizer Application Schedule (Next 7 Days):
+• Crop: {crop}
+• Temperature: {temperature:.1f}C
 • Humidity: {humidity:.1f}%
 • Soil Moisture: {moisture:.1f}%
+• NPK target: N={nitrogen:.0f}, P={phosphorous:.0f}, K={potassium:.0f}
 • Best Time: Early morning (6-8 AM) or Late evening (4-6 PM)
 • Precautions: Avoid heavy rain, apply during cool hours, maintain waterbody buffer."""
-    except Exception as exc:
-        outputs["GetApplicationSchedule"] = f"Tool error: {exc}"
 
     outputs["GetEnvironmentalImpactInfo"] = (
         "Maintain 10m buffer from water bodies, avoid over-application, "
         "prevent nutrient runoff, and prefer sustainable application timing."
     )
+    outputs["StandardUserPrompt"] = STANDARD_USER_PROMPT
     return outputs
 
 
-def _call_model(question: str, context: str) -> Tuple[str, Dict[str, int], str]:
+def _call_model(question: str, context: str, model_name: str) -> Tuple[str, Dict[str, int], str]:
     if completion is None:
         return (
             "litellm not installed. Install litellm to run model-based evaluation.",
@@ -166,22 +290,32 @@ def _call_model(question: str, context: str) -> Tuple[str, Dict[str, int], str]:
     ]
 
     try:
+        # LiteLLM's Ollama provider expects raw Ollama base URL (no /v1 suffix).
+        api_base = OLLAMA_BASE_URL
         resp = completion(
-            model=MODEL_NAME,
-            api_base=f"{OLLAMA_BASE_URL}/v1",
+            model=_model_for_litellm(model_name),
+            api_base=api_base,
             api_key="ollama",
             messages=messages,
             temperature=0.0,
-            max_tokens=400,
+            max_tokens=256,
+            timeout=90,
+            extra_body={"think": False},
         )
         answer = resp.choices[0].message.content if resp.choices else ""
+        answer_text = str(answer or "").strip()
+        if not answer_text:
+            answer_text = "No textual answer generated by the selected model."
+            status = "empty_answer"
+        else:
+            status = "ok"
         usage = getattr(resp, "usage", None) or {}
         usage_data = {
             "prompt_tokens": _usage_value(usage, "prompt_tokens"),
             "completion_tokens": _usage_value(usage, "completion_tokens"),
             "total_tokens": _usage_value(usage, "total_tokens"),
         }
-        return str(answer), usage_data, "ok"
+        return answer_text, usage_data, status
     except Exception as exc:
         return (
             f"Model call error: {exc}",
@@ -190,59 +324,71 @@ def _call_model(question: str, context: str) -> Tuple[str, Dict[str, int], str]:
         )
 
 
-def _compute_ragas(rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, float]], str]:
-    if not all([evaluate, Dataset, answer_relevancy, context_precision, context_recall, faithfulness]):
+def _compute_ragas(rows: List[Dict[str, Any]], model_name: str) -> Tuple[List[Dict[str, float]], str]:
+    if not all([evaluate, Dataset, llm_factory, faithfulness, context_precision, context_recall, answer_relevancy, OpenAI]):
         return [], "ragas_missing"
 
     try:
         payload = {
-            "question": [r["question"] for r in rows],
-            "answer": [r["answer"] for r in rows],
-            "contexts": [[r["context"]] for r in rows],
-            "ground_truth": [r["ground_truth"] for r in rows],
+            "user_input": [r["question"] for r in rows],
+            "response": [r["answer"] for r in rows],
+            "retrieved_contexts": [[r["context"]] for r in rows],
+            "reference": [r["ground_truth"] for r in rows],
         }
         ds = Dataset.from_dict(payload)
 
-        llm = None
-        if ChatOpenAI and LangchainLLMWrapper:
-            llm = LangchainLLMWrapper(
-                ChatOpenAI(
-                    base_url=f"{OLLAMA_BASE_URL}/v1",
-                    api_key="ollama",
-                    model=MODEL_NAME.removeprefix("ollama/"),
-                    temperature=0.0,
-                )
-            )
+        ragas_model_name = _model_for_openai(model_name)
+        openai_client = OpenAI(base_url=f"{OLLAMA_BASE_URL}/v1", api_key="ollama")
+        ragas_llm = llm_factory(ragas_model_name, client=openai_client)
+
+        # Use stable ragas metrics only. answer_relevancy is computed via
+        # lightweight lexical fallback to avoid Instructor max_tokens failures
+        # on thinking-heavy local models.
+        metric_objects = [
+            copy.deepcopy(faithfulness),
+            copy.deepcopy(context_precision),
+            copy.deepcopy(context_recall),
+        ]
+
+        ragas_embeddings = None
 
         result = evaluate(
             ds,
-            metrics=[faithfulness, answer_relevancy, context_precision, context_recall],
-            llm=llm,
+            metrics=metric_objects,
+            llm=ragas_llm,
+            embeddings=ragas_embeddings,
+            show_progress=False,
         )
         records = result.to_pandas().to_dict(orient="records")
         out = []
         for rec in records:
+            # Always use deterministic fallback for answer relevancy.
+            answer_rel = _safe_score(
+                _overlap_score(str(rec.get("response", "")), str(rec.get("reference", "")))
+            )
+
             out.append(
                 {
-                    "faithfulness": float(rec.get("faithfulness", 0.0) or 0.0),
-                    "answer_relevancy": float(rec.get("answer_relevancy", 0.0) or 0.0),
-                    "context_precision": float(rec.get("context_precision", 0.0) or 0.0),
-                    "context_recall": float(rec.get("context_recall", 0.0) or 0.0),
+                    "faithfulness": _safe_score(rec.get("faithfulness", 0.0)),
+                    "answer_relevancy": answer_rel,
+                    "context_precision": _safe_score(rec.get("context_precision", 0.0)),
+                    "context_recall": _safe_score(rec.get("context_recall", 0.0)),
                 }
             )
         return out, "ok"
     except Exception as exc:
         app.logger.warning("RAGAS evaluation failed: %s", exc)
-        return [], "ragas_error"
+        return [], f"ragas_error: {type(exc).__name__}: {exc}"
 
 
-def evaluate_metrics() -> Dict[str, Any]:
+def evaluate_metrics(model_name: str | None = None) -> Dict[str, Any]:
+    selected_model = (model_name or MODEL_NAME).strip() or MODEL_NAME
     tool_outputs = _collect_tool_values()
     context = "\n\n".join([f"{name}:\n{text}" for name, text in tool_outputs.items()])
 
     rows: List[Dict[str, Any]] = []
     for item in EVAL_PROMPTS:
-        answer, usage, model_status = _call_model(item["question"], context)
+        answer, usage, model_status = _call_model(item["question"], context, selected_model)
 
         groundedness = _overlap_score(answer, context)
         # Tool-value score estimates answer grounding in tool outputs.
@@ -271,13 +417,13 @@ def evaluate_metrics() -> Dict[str, Any]:
             }
         )
 
-    ragas_scores, ragas_status = _compute_ragas(rows)
+    ragas_scores, ragas_status = _compute_ragas(rows, selected_model)
     for idx, row in enumerate(rows):
         rs = ragas_scores[idx] if idx < len(ragas_scores) else {}
-        row["faithfulness"] = float(rs.get("faithfulness", 0.0))
-        row["answer_relevancy"] = float(rs.get("answer_relevancy", 0.0))
-        row["context_precision"] = float(rs.get("context_precision", 0.0))
-        row["context_recall"] = float(rs.get("context_recall", 0.0))
+        row["faithfulness"] = _safe_score(rs.get("faithfulness", 0.0))
+        row["answer_relevancy"] = _safe_score(rs.get("answer_relevancy", 0.0))
+        row["context_precision"] = _safe_score(rs.get("context_precision", 0.0))
+        row["context_recall"] = _safe_score(rs.get("context_recall", 0.0))
 
     summary = {
         "avg_hallucination_rate": _safe_mean([r["hallucination_rate"] for r in rows]),
@@ -293,7 +439,7 @@ def evaluate_metrics() -> Dict[str, Any]:
 
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "model": MODEL_NAME,
+        "model": selected_model,
         "ollama_base_url": OLLAMA_BASE_URL,
         "ragas_status": ragas_status,
         "rows": rows,
@@ -302,17 +448,19 @@ def evaluate_metrics() -> Dict[str, Any]:
     }
 
 
-def get_cached_metrics() -> Dict[str, Any]:
+def get_cached_metrics(model_name: str | None = None, force_refresh: bool = False) -> Dict[str, Any]:
+    selected_model = (model_name or MODEL_NAME).strip() or MODEL_NAME
+    cache_key = selected_model.lower()
     now_ts = datetime.now(timezone.utc).timestamp()
-    cached = _METRICS_CACHE.get("data")
-    generated_at_ts = float(_METRICS_CACHE.get("generated_at_ts", 0.0))
+    cache_entry = _METRICS_CACHE.get(cache_key, {"generated_at_ts": 0.0, "data": None})
+    cached = cache_entry.get("data")
+    generated_at_ts = float(cache_entry.get("generated_at_ts", 0.0))
 
-    if cached is not None and (now_ts - generated_at_ts) < CACHE_TTL_SECONDS:
+    if (not force_refresh) and cached is not None and (now_ts - generated_at_ts) < CACHE_TTL_SECONDS:
         return cached
 
-    fresh = evaluate_metrics()
-    _METRICS_CACHE["data"] = fresh
-    _METRICS_CACHE["generated_at_ts"] = now_ts
+    fresh = evaluate_metrics(selected_model)
+    _METRICS_CACHE[cache_key] = {"data": fresh, "generated_at_ts": now_ts}
     return fresh
 
 
@@ -392,18 +540,24 @@ def index() -> str:
 
 @app.route("/metrics.json")
 def metrics_json() -> Response:
-    return jsonify(get_cached_metrics())
+    model_name = request.args.get("model", MODEL_NAME)
+    force_refresh = request.args.get("refresh", "false").lower() == "true"
+    return jsonify(get_cached_metrics(model_name, force_refresh=force_refresh))
 
 
 @app.route("/metrics/quality.png")
 def metrics_quality_chart() -> Response:
-    image = _quality_chart(get_cached_metrics())
+    model_name = request.args.get("model", MODEL_NAME)
+    force_refresh = request.args.get("refresh", "false").lower() == "true"
+    image = _quality_chart(get_cached_metrics(model_name, force_refresh=force_refresh))
     return Response(image, mimetype="image/png")
 
 
 @app.route("/metrics/tokens.png")
 def metrics_token_chart() -> Response:
-    image = _token_chart(get_cached_metrics())
+    model_name = request.args.get("model", MODEL_NAME)
+    force_refresh = request.args.get("refresh", "false").lower() == "true"
+    image = _token_chart(get_cached_metrics(model_name, force_refresh=force_refresh))
     return Response(image, mimetype="image/png")
 
 

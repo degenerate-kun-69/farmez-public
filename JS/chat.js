@@ -11,6 +11,7 @@ let currentMessages = [];
 let mediaRecorder, audioChunks = [], isRecording = false;
 let sensorPollInterval = null;
 let isStreaming = false;
+let ragSetupLoaded = false;
 
 /* ================================================================
    AUTH
@@ -218,6 +219,115 @@ function closeSensorModalBtn() {
 }
 function closeSensorModal(e) {
   if (e.target === document.getElementById('sensor-modal-overlay')) closeSensorModalBtn();
+}
+
+/* ================================================================
+   RAG METRICS MODAL
+================================================================ */
+function openRagMetricsModal() {
+  document.getElementById('rag-metrics-modal-overlay').classList.add('show');
+  if (!ragSetupLoaded) {
+    loadRagMetricsSetup();
+  }
+}
+
+function closeRagMetricsModalBtn() {
+  document.getElementById('rag-metrics-modal-overlay').classList.remove('show');
+}
+
+function closeRagMetricsModal(e) {
+  if (e.target === document.getElementById('rag-metrics-modal-overlay')) {
+    closeRagMetricsModalBtn();
+  }
+}
+
+async function loadRagMetricsSetup() {
+  const meta = document.getElementById('rag-meta');
+  const select = document.getElementById('rag-model-select');
+  meta.textContent = 'Loading hardcoded prompt and scenario...';
+  try {
+    const res = await fetch(`${API}/api/rag-metrics/setup`);
+    const payload = await res.json();
+    if (!payload.success) {
+      meta.textContent = payload.error || 'Could not load RAG setup.';
+      return;
+    }
+
+    const setup = payload.data || {};
+    const models = setup.available_models || [setup.default_model || 'gpt-oss:20b'];
+    const defaultModel = setup.default_model || models[0];
+    select.innerHTML = '';
+    models.forEach((model) => {
+      const opt = document.createElement('option');
+      opt.value = model;
+      opt.textContent = model;
+      if (model === defaultModel) opt.selected = true;
+      select.appendChild(opt);
+    });
+
+    const s = setup.scenario || {};
+    meta.textContent = `Prompt hardcoded for Wheat | NPK ${s.nitrogen ?? '-'},${s.phosphorous ?? '-'},${s.potassium ?? '-'} | Temp ${s.temperature ?? '-'}C | Humidity ${s.humidity ?? '-'}% | Moisture ${s.moisture ?? '-'}%`;
+    ragSetupLoaded = true;
+    await runRagEvaluation();
+  } catch (err) {
+    meta.textContent = 'Could not connect to RAG metrics endpoints.';
+  }
+}
+
+function renderRagSummary(summary = {}) {
+  const metrics = [
+    ['Hallucination Rate', summary.avg_hallucination_rate],
+    ['Tool-Value Score', summary.avg_tool_value_score],
+    ['Faithfulness', summary.avg_faithfulness],
+    ['Answer Relevancy', summary.avg_answer_relevancy],
+    ['Context Precision', summary.avg_context_precision],
+    ['Context Recall', summary.avg_context_recall],
+  ];
+
+  const grid = document.getElementById('rag-summary-grid');
+  grid.innerHTML = metrics
+    .map(([name, value]) => {
+      const num = Number(value);
+      const shown = Number.isFinite(num) ? num.toFixed(3) : 'N/A';
+      return `<div class="rag-kpi"><div class="rag-kpi-label">${escapeHtml(name)}</div><div class="rag-kpi-value">${shown}</div></div>`;
+    })
+    .join('');
+}
+
+async function runRagEvaluation() {
+  const btn = document.getElementById('rag-run-btn');
+  const meta = document.getElementById('rag-meta');
+  const model = document.getElementById('rag-model-select').value;
+
+  btn.disabled = true;
+  btn.textContent = 'Running...';
+  meta.textContent = `Evaluating model ${model}...`;
+
+  try {
+    const res = await fetch(`${API}/api/rag-metrics/evaluate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, refresh: true })
+    });
+    const payload = await res.json();
+    if (!payload.success) {
+      meta.textContent = payload.error || 'Evaluation failed.';
+      return;
+    }
+
+    const data = payload.data || {};
+    renderRagSummary(data.summary || {});
+    meta.textContent = `Model ${model} | RAGAS status: ${data.ragas_status || 'unknown'} | Generated: ${data.generated_at || '-'}`;
+
+    const ts = Date.now();
+    document.getElementById('rag-quality-chart').src = `${API}/api/rag-metrics/quality.png?model=${encodeURIComponent(model)}&refresh=true&t=${ts}`;
+    document.getElementById('rag-token-chart').src = `${API}/api/rag-metrics/tokens.png?model=${encodeURIComponent(model)}&refresh=false&t=${ts}`;
+  } catch (err) {
+    meta.textContent = 'Evaluation failed. Please ensure Ollama is running and model exists.';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Run Evaluation';
+  }
 }
 
 /* ================================================================
