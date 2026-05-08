@@ -1,0 +1,303 @@
+flowchart TD
+
+%% =========================
+%% CLIENT + UI LAYER
+%% =========================
+subgraph C1[Client Runtime]
+  U[Farmer User]
+  B[Browser]
+  MIC[Microphone]
+  AUD[Audio Playback]
+end
+
+subgraph C2[Frontend Assets]
+  HTML[Templates/index.html]
+  JS[JS/chat.js]
+  CSS[Static/chat.css]
+end
+
+%% =========================
+%% AUTH + SESSION FLOW
+%% =========================
+subgraph A0[Auth and Session Management]
+  AUTH_LOGIN[/POST /api/auth/login/]
+  AUTH_REG[/POST /api/auth/register/]
+  AUTH_ME[/GET /api/auth/me/]
+  AUTH_LOGOUT[/POST /api/auth/logout/]
+  AUTH_GUARD[login_required Decorator]
+  SESS[Flask Session Cookie user_id]
+  AUTH_MOD[auth.py]
+  USERS[(PostgreSQL users table)]
+end
+
+%% =========================
+%% FLASK APP CORE
+%% =========================
+subgraph F0[Flask App app.py]
+  FLASK[Flask Server 127.0.0.1:5000]
+  CORS[CORS supports_credentials]
+  HIST_MEM[(conversation_history in-memory cache)]
+  HIST_SQL[(SQLite chat_history.db)]
+  LOAD_H[load_session_history and load_user_histories]
+  SAVE_H[save_chat_message]
+end
+
+%% =========================
+%% API SURFACE
+%% =========================
+subgraph API[REST and Streaming API Endpoints]
+  API_HEALTH[/GET /api/health/]
+  API_SENSOR[/GET /api/sensor/]
+  API_RECO[/GET or POST /api/recommendation/]
+  API_CHAT[/POST /api/chat/]
+  API_CHAT_S[/POST /api/chat/stream SSE/]
+  API_TRANS[/POST /api/transcribe multipart/]
+  API_CROPS[/GET /api/crops/]
+  API_FERTS[/GET /api/fertilizers/]
+  API_ADV[/POST /api/advisory/]
+  API_HIST1[/GET /api/history/:session_id/]
+  API_HIST2[/GET /api/history/]
+  API_RAG_SETUP[/GET /api/rag-metrics/setup/]
+  API_RAG_EVAL[/POST /api/rag-metrics/evaluate/]
+  API_RAG_Q[/GET /api/rag-metrics/quality.png/]
+  API_RAG_T[/GET /api/rag-metrics/tokens.png/]
+end
+
+%% =========================
+%% LANGCHAIN AGENT RUNTIME
+%% =========================
+subgraph L0[LangGraph ReAct Agent Runtime main.py]
+  AGENT_INIT[create_agricultural_agent]
+  AGENT[create_react_agent]
+  MODEL[ChatOpenAI Ollama-compatible client]
+  SYS_PROMPT[System prompt with mandatory tool order]
+  MSGS[HumanMessage and AIMessage assembly]
+  INVOKE[agent.invoke non-stream]
+  STREAM[agent.stream stream_mode messages]
+  FILTER[Stream filter skip tools node and tool_calls]
+end
+
+subgraph T0[LangChain Tools via create_tools]
+  T_WEATHER[GetWeatherInfo]
+  T_ICAR[GetICARFertilizerAdvisory]
+  T_REC[GetFertilizerRecommendation]
+  T_SCHED[GetApplicationSchedule]
+  T_ENV[GetEnvironmentalImpactInfo]
+end
+
+%% =========================
+%% ADVANCED ADVISORY SUB-AGENTS
+%% =========================
+subgraph M0[fertilizer_model orchestrator sub-agent pipeline]
+  ORCH[fertilizer_model.main orchestrate]
+  SA[sensor_agent build_sensor_context]
+  CA[crop_agent get_crop_requirement]
+  DA[deficiency_agent compute_deficiency]
+  SEA[selection_agent select_top_fertilizers]
+  QA[quantity_agent compute_fertilizer_quantity]
+  TA[timing_agent timing_advice]
+  LA[llm_agent build_advisory]
+end
+
+%% =========================
+%% DATA + WEATHER + KB
+%% =========================
+subgraph D0[Data Layer dataloader.py]
+  DS[FertilizerDataset]
+  SENSOR[Sensor simulated readings]
+  NPKL[load_npk_composition]
+  W_HELP[get_weather_info_from_sensor]
+  R_HELP[get_fertilizer_recommendation_from_data]
+end
+
+subgraph D1[Knowledge Bases and Data Files]
+  CSV[(data/fertilizer_dataset.csv)]
+  NPK[(data/fertilizer_npk_values.json)]
+  CROP_KB[(fertilizer_model/data/crop_requirements.json)]
+  FERT_KB[(fertilizer_model/data/fertilizer_composition.json)]
+end
+
+subgraph X0[External Services]
+  OLLAMA[Ollama API 127.0.0.1:11434]
+  GOOGLE_STT[Google Speech Recognition]
+  SPHINX[CMU Sphinx offline fallback]
+  OPEN_METEO[Open-Meteo Geocoding and Forecast]
+  RQ_CACHE[requests_cache and retry_requests]
+end
+
+%% =========================
+%% RAG METRICS SERVICE
+%% =========================
+subgraph R0[RAG Metrics Module rag_metrics_server.py]
+  R_SETUP[get_default_setup]
+  R_CACHE[get_cached_metrics TTL cache]
+  R_EVAL[evaluate_metrics]
+  R_MODEL[litellm completion against Ollama]
+  R_RAGAS[ragas evaluate optional]
+  R_QCHART[_quality_chart PNG]
+  R_TCHART[_token_chart PNG]
+end
+
+%% =========================
+%% FRONTEND FLOW WIRES
+%% =========================
+U --> B
+B --> HTML
+HTML --> JS
+HTML --> CSS
+U --> MIC
+B --> AUD
+
+JS -->|checkSession| AUTH_ME
+JS -->|login form| AUTH_LOGIN
+JS -->|register form| AUTH_REG
+JS -->|logout| AUTH_LOGOUT
+JS -->|loadSavedChats| API_HIST2
+JS -->|poll every 60s| API_SENSOR
+JS -->|sendMessage stream| API_CHAT_S
+JS -->|fallback features| API_CHAT
+JS -->|voice blob webm| API_TRANS
+JS -->|quick recommendation| API_RECO
+JS -->|RAG modal init| API_RAG_SETUP
+JS -->|RAG run button| API_RAG_EVAL
+JS -->|chart image src| API_RAG_Q
+JS -->|chart image src| API_RAG_T
+
+%% =========================
+%% AUTH FLOW WIRES
+%% =========================
+AUTH_LOGIN --> AUTH_MOD
+AUTH_REG --> AUTH_MOD
+AUTH_ME --> AUTH_MOD
+AUTH_LOGOUT --> SESS
+AUTH_MOD --> USERS
+AUTH_LOGIN -->|set session user_id| SESS
+AUTH_GUARD -->|protects API routes| API_SENSOR
+AUTH_GUARD --> API_RECO
+AUTH_GUARD --> API_CHAT
+AUTH_GUARD --> API_CHAT_S
+AUTH_GUARD --> API_CROPS
+AUTH_GUARD --> API_FERTS
+AUTH_GUARD --> API_ADV
+AUTH_GUARD --> API_HIST1
+AUTH_GUARD --> API_HIST2
+AUTH_GUARD --> API_RAG_SETUP
+AUTH_GUARD --> API_RAG_EVAL
+AUTH_GUARD --> API_RAG_Q
+AUTH_GUARD --> API_RAG_T
+
+%% =========================
+%% FLASK CORE WIRES
+%% =========================
+FLASK --> CORS
+FLASK --> API_HEALTH
+FLASK --> API_SENSOR
+FLASK --> API_RECO
+FLASK --> API_CHAT
+FLASK --> API_CHAT_S
+FLASK --> API_TRANS
+FLASK --> API_CROPS
+FLASK --> API_FERTS
+FLASK --> API_ADV
+FLASK --> API_HIST1
+FLASK --> API_HIST2
+FLASK --> API_RAG_SETUP
+FLASK --> API_RAG_EVAL
+FLASK --> API_RAG_Q
+FLASK --> API_RAG_T
+
+API_CHAT --> MSGS
+API_CHAT --> INVOKE
+API_CHAT --> LOAD_H
+API_CHAT --> SAVE_H
+LOAD_H --> HIST_SQL
+SAVE_H --> HIST_SQL
+API_CHAT --> HIST_MEM
+API_CHAT_S --> MSGS
+API_CHAT_S --> STREAM
+STREAM --> FILTER
+API_CHAT_S --> SAVE_H
+API_CHAT_S --> HIST_MEM
+
+%% =========================
+%% LLM + TOOL CALL FLOW
+%% =========================
+AGENT_INIT --> AGENT
+AGENT --> MODEL
+AGENT --> SYS_PROMPT
+MODEL --> OLLAMA
+INVOKE --> AGENT
+STREAM --> AGENT
+AGENT --> T_WEATHER
+AGENT --> T_ICAR
+AGENT --> T_REC
+AGENT --> T_SCHED
+AGENT --> T_ENV
+
+T_WEATHER --> W_HELP
+T_REC --> R_HELP
+T_SCHED --> SENSOR
+T_ENV --> DS
+
+W_HELP --> SENSOR
+R_HELP --> SENSOR
+R_HELP --> DS
+R_HELP --> NPKL
+
+DS --> CSV
+NPKL --> NPK
+SENSOR --> DS
+
+%% =========================
+%% ADVANCED SUB-AGENT FLOW
+%% =========================
+API_ADV --> ORCH
+T_ICAR --> ORCH
+ORCH --> SA
+ORCH --> CA
+ORCH --> DA
+ORCH --> SEA
+ORCH --> QA
+ORCH --> TA
+ORCH --> LA
+
+SA --> OPEN_METEO
+SA --> RQ_CACHE
+CA --> CROP_KB
+SEA --> FERT_KB
+QA --> FERT_KB
+
+%% =========================
+%% VOICE TRANSCRIPTION FLOW
+%% =========================
+API_TRANS -->|webm to wav via pydub| GOOGLE_STT
+API_TRANS -->|fallback on UnknownValueError| SPHINX
+API_TRANS -->|transcribed text returned to chat input| JS
+
+%% =========================
+%% RAG METRICS FLOW
+%% =========================
+API_RAG_SETUP --> R_SETUP
+API_RAG_EVAL --> R_CACHE
+R_CACHE --> R_EVAL
+R_EVAL --> R_MODEL
+R_EVAL --> R_RAGAS
+R_MODEL --> OLLAMA
+R_EVAL --> DS
+R_EVAL --> NPKL
+API_RAG_Q --> R_CACHE
+API_RAG_Q --> R_QCHART
+API_RAG_T --> R_CACHE
+API_RAG_T --> R_TCHART
+
+%% =========================
+%% END-TO-END PROMPT JOURNEY
+%% =========================
+U -->|types agricultural prompt| JS
+JS -->|POST stream with session_id| API_CHAT_S
+API_CHAT_S -->|hydrate prior exchanges| LOAD_H
+API_CHAT_S -->|compose message sequence| MSGS
+MSGS --> STREAM
+STREAM -->|tool call chain + reasoning| AGENT
+AGENT -->|assistant tokens via SSE| JS
+JS -->|renderMarkdown and persist in UI state| B
