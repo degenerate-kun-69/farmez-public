@@ -1,6 +1,14 @@
 # Farm EZ
 
-An intelligent agricultural advisory system that helps farmers optimize fertilizer usage while minimizing environmental impact. Built with LangChain V1.0, Ollama, and AMD ROCm GPU acceleration.
+An intelligent agricultural advisory system that helps farmers optimize fertilizer usage while minimizing environmental impact. Built with LangChain V1.0, Ollama, and AMD ROCm/Nvidia CUDA GPU acceleration.
+
+
+## Quick start for linux
+```bash
+git clone https://www.github.com/degenerate-kun-69/tungtungsahurtypeshi.git && cd tungtungsahurtypeshi
+sudo ./setup.sh
+sh run.sh
+```
 
 ## ✨ Features
 
@@ -24,13 +32,13 @@ User Voice Output ← Text-to-Speech ← Agent Response
 ## 📋 Prerequisites
 
 ### Hardware
-- AMD GPU with ROCm support
+- AMD GPU with ROCm support/ Nvidia GPU with CUDA
 - Microphone and speakers
 - 16GB+ RAM (for 20B parameter model)
 
 ### Software
-- Linux (tested on Nobara/Fedora 42)
-- Python 3.10+
+- Linux (tested on Nobara/Fedora 43)
+- Python 3.11.12+
 - AMD ROCm stack (installed)
 - PyTorch with ROCm support (installed)
 - Ollama
