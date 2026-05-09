@@ -40,7 +40,7 @@ install_deps(){
     case "${DISTRO}" in
         arch|cachyos|endeavouros|manjaro)
             info " Installing Arch-based dependencies......."
-            sudo pacman -S --needed --noconfirm \
+            sudo pacman -Syu  \
                 alsa-utils \
                 curl \
                 docker \
