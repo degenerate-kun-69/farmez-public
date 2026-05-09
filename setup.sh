@@ -10,7 +10,7 @@ echo " Installing dependencies.........."
 
 # -- Detect distro ------------------------------------------------------------------
 detect_distro() {
-    if [[ -f /etc/os-release]]; then
+    if [[ -f /etc/os-release ]]; then
         # shellcheck disable = SC1091
         . /etc/os-release
         echo "${ID:-unknown}"
@@ -37,7 +37,7 @@ install_deps(){
                 flac \
                 ollama \
                 portaudio \
-                python-pyaudio \
+                python-pyaudio
             ;;
         debian|ubuntu|linuxmint|pop)
             info " Installing Debian-based dependencies........"
@@ -52,7 +52,7 @@ install_deps(){
                 ffmpeg \
                 flac \
                 portaudio19-dev \
-                python3-pyaudio \
+                python3-pyaudio
             ;;
         fedora|nobara)
             info " Installing Fedora-based dependencies......."
@@ -66,14 +66,14 @@ install_deps(){
                 flac \
                 ollama \
                 portaudio-devel \
-                python3-pyaudio \
+                python3-pyaudio
             ;;
         *)
             warn "Unknown distribution '${DISTRO}'. Skipping automatic dependency installation."
             warn "Please install the required packages manually before continuing"
             warn "See README.md for packages to install"
             read -rp "Continue anyway? [y/N] " ans
-            [["${ans,,}"=="y"]] || exit 0
+            [[ "${ans,,}" == "y" ]] || exit 0
             ;;
     esac
 
