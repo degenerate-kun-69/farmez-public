@@ -96,15 +96,24 @@ install_deps(){
             packages=(
                 alsa-utils
                 curl
-                docker
-                docker-compose
                 espeak-ng
-                ffmpeg
                 flac
                 ollama
                 portaudio-devel
                 python3-pyaudio
             )
+
+            if ! rpm -q ffmpeg-free >/dev/null 2>&1; then
+                packages+=(ffmpeg-free)
+            else
+                ok "ffmpeg-free already installed"
+            fi
+
+            if ! rpm -q docker-desktop >/dev/null 2>&1; then
+                packages+=(docker docker-compose)
+            else
+                warn "docker-desktop detected; skipping docker and docker-compose"
+            fi
             missing=()
             for pkg in "${packages[@]}"; do
                 if ! rpm -q "${pkg}" >/dev/null 2>&1; then
