@@ -40,46 +40,82 @@ install_deps(){
     case "${DISTRO}" in
         arch|cachyos|endeavouros|manjaro)
             info " Installing Arch-based dependencies......."
-            sudo pacman -Syu  \
-                alsa-utils \
-                curl \
-                docker \
-                docker-compose \
-                espeak-ng \
-                ffmpeg \
-                flac \
-                ollama \
-                portaudio \
+            packages=(
+                alsa-utils
+                curl
+                docker
+                docker-compose
+                espeak-ng
+                ffmpeg
+                flac
+                ollama
+                portaudio
                 python-pyaudio
+            )
+            missing=()
+            for pkg in "${packages[@]}"; do
+                if ! pacman -Qi "${pkg}" >/dev/null 2>&1; then
+                    missing+=("${pkg}")
+                fi
+            done
+            if [[ ${#missing[@]} -gt 0 ]]; then
+                sudo pacman -Syu --needed --noconfirm "${missing[@]}"
+            else
+                ok "All Arch packages already installed"
+            fi
             ;;
         debian|ubuntu|linuxmint|pop)
             info " Installing Debian-based dependencies........"
-            sudo apt-get update -qq
-            sudo apt-get install -y \
-                alsa-utils \
-                ca-certificates \
-                curl \
-                docker.io \
-                docker-compose-plugin \
-                espeak \
-                ffmpeg \
-                flac \
-                portaudio19-dev \
+            packages=(
+                alsa-utils
+                ca-certificates
+                curl
+                docker.io
+                docker-compose-plugin
+                espeak
+                ffmpeg
+                flac
+                portaudio19-dev
                 python3-pyaudio
+            )
+            missing=()
+            for pkg in "${packages[@]}"; do
+                if ! dpkg -s "${pkg}" >/dev/null 2>&1; then
+                    missing+=("${pkg}")
+                fi
+            done
+            if [[ ${#missing[@]} -gt 0 ]]; then
+                sudo apt-get update -qq
+                sudo apt-get install -y "${missing[@]}"
+            else
+                ok "All Debian packages already installed"
+            fi
             ;;
         fedora|nobara)
             info " Installing Fedora-based dependencies......."
-            sudo dnf in -y \
-                alsa-utils \
-                curl \
-                docker \
-                docker-compose \
-                espeak-ng \
-                ffmpeg \
-                flac \
-                ollama \
-                portaudio-devel \
+            packages=(
+                alsa-utils
+                curl
+                docker
+                docker-compose
+                espeak-ng
+                ffmpeg
+                flac
+                ollama
+                portaudio-devel
                 python3-pyaudio
+            )
+            missing=()
+            for pkg in "${packages[@]}"; do
+                if ! rpm -q "${pkg}" >/dev/null 2>&1; then
+                    missing+=("${pkg}")
+                fi
+            done
+            if [[ ${#missing[@]} -gt 0 ]]; then
+                sudo dnf in -y "${missing[@]}"
+            else
+                ok "All Fedora packages already installed"
+            fi
             ;;
         *)
             warn "Unknown distribution '${DISTRO}'. Skipping automatic dependency installation."
