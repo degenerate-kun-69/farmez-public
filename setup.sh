@@ -112,3 +112,7 @@ install_deps(){
     ok "Dependencies installed"
     
 }
+
+install_deps
+
+echo "Ge tout"
