@@ -661,7 +661,7 @@ function appendMessage(sender, content, save = true) {
     }
   }
   scrollToBottom();
-  if (sender === 'ai') {
+  if (sender === 'ai' && save) {
     speakText(content);
   }
   return wrapper;
