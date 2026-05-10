@@ -51,6 +51,11 @@ if [[ -n "${GPU_MEM_GB}" ]]; then
 fi
 
 echo "Selected model: ${MODEL_NAME}"
+if ! command -v ollama >/dev/null 2>&1; then
+	echo "Ollama is not installed or not in PATH. Install Ollama, then rerun this script."
+	exit 1
+fi
+
 echo "Pulling model from Ollama..."
 ollama pull "${MODEL_NAME}"
 
