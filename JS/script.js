@@ -1,4 +1,5 @@
-// Flask API endpoint - use relative URL for automatic host detection
+//Script.js
+// Flask API endpoint - use relative URL for automatic host detection 
 // This works on both localhost and LAN (192.168.x.x)
 const API_URL = window.location.origin; // Automatically uses the current host
 let currentChatId = null;

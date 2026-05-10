@@ -1,4 +1,4 @@
-
+//chat.js
 /* ================================================================
    STATE
 ================================================================ */
@@ -181,7 +181,7 @@ function hideAuthOverlay() {
     appShell.classList.remove('blurred');
   }, 260); // matches CSS transition duration
 }
-
+/*  IMP IMP UNCOMMENT LATER LABUBU*/
 // Check existing session on page load
 async function checkSession() {
   try {
@@ -196,7 +196,14 @@ async function checkSession() {
   // no session — show overlay
   showAuthOverlay();
 }
+/*/ sonion remove this shit or hitler may rise 
+async function checkSession() {
+  currentUser = {
+    username: "Dev"
+  };
 
+  enterApp();
+}
 /* ================================================================
    SENSOR
 ================================================================ */

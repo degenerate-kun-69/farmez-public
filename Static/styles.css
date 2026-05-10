@@ -1,4 +1,4 @@
-/* ===========================
+/*styles.css ===========================
    GLOBAL
 =========================== */
 body {
@@ -207,3 +207,20 @@ body {
     50%  { transform: scale(1.15); }
     100% { transform: scale(1); }
 }
+@keyframes pulseMic{
+  0%{
+    transform:scale(1);
+    box-shadow:0 0 0 0 rgba(89,179,62,.6);
+  }
+
+  70%{
+    transform:scale(1.1);
+    box-shadow:0 0 0 40px rgba(89,179,62,0);
+  }
+
+  100%{
+    transform:scale(1);
+  }
+}
+
+/*Felt cure might delete later */
