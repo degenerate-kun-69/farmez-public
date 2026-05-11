@@ -1,20 +1,8 @@
 """
-Authentication Module — MySQL backend
-====================================
-Uses mysql-connector-python to connect to a MySQL server.
-
-Reads MYSQL_* settings from environment (loaded via python-dotenv from .env).
-
-Install dependencies:
-    pip install mysql-connector-python python-dotenv
-
-.env file (place next to app.py):
-    MYSQL_HOST=127.0.0.1
-    MYSQL_PORT=3306
-    MYSQL_USER=your_user
-    MYSQL_PASSWORD=your_password
-    MYSQL_DATABASE=your_db
-    SECRET_KEY=some-long-random-string
+Authentication Module – PostgreSQL backend (Neon.tech)
+======================================================
+Uses psycopg2 to connect to a PostgreSQL server.
+Reads DATABASE_URL from environment (loaded via python-dotenv from config.env).
 """
 
 import hashlib
@@ -24,10 +12,11 @@ from datetime import datetime
 from functools import wraps
 from flask import session, jsonify
 import logging
+import psycopg2
+import psycopg2.extras
 
-# Load .env automatically so DATABASE_URL is available
 from dotenv import load_dotenv
-load_dotenv()
+load_dotenv('config.env')
 
 logger = logging.getLogger(__name__)
 
@@ -37,30 +26,13 @@ logger = logging.getLogger(__name__)
 # ============================================================================
 
 def get_db():
-    """Open and return a MySQL connection."""
-    try:
-        import mysql.connector
-    except ImportError:
-        logger.error("mysql-connector-python not installed. Run: pip install mysql-connector-python")
-        raise RuntimeError("mysql-connector-python not installed. Run: pip install mysql-connector-python")
+    """Open and return a PostgreSQL connection."""
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        logger.error("DATABASE_URL is required in config.env")
+        raise RuntimeError("DATABASE_URL is required in config.env")
 
-    host = os.environ.get("MYSQL_HOST", "127.0.0.1")
-    port = int(os.environ.get("MYSQL_PORT", "3306"))
-    user = os.environ.get("MYSQL_USER")
-    password = os.environ.get("MYSQL_PASSWORD")
-    database = os.environ.get("MYSQL_DATABASE")
-
-    if not user or not database:
-        logger.error("MYSQL_USER and MYSQL_DATABASE are required in .env")
-        raise RuntimeError("MYSQL_USER and MYSQL_DATABASE are required in .env")
-
-    conn = mysql.connector.connect(
-        host=host,
-        port=port,
-        user=user,
-        password=password,
-        database=database,
-    )
+    conn = psycopg2.connect(database_url)
     return conn
 
 
@@ -75,7 +47,7 @@ def init_db():
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS users (
-                    id            INT AUTO_INCREMENT PRIMARY KEY,
+                    id            SERIAL PRIMARY KEY,
                     user_uuid     CHAR(64)     UNIQUE NOT NULL,
                     username      VARCHAR(80)  UNIQUE NOT NULL,
                     email         VARCHAR(120) UNIQUE NOT NULL,
@@ -89,18 +61,23 @@ def init_db():
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS user_events (
-                    id          INT AUTO_INCREMENT PRIMARY KEY,
+                    id          SERIAL PRIMARY KEY,
                     user_uuid   CHAR(64) NOT NULL,
                     crop_name   VARCHAR(120) NOT NULL,
                     plant_date  DATE NOT NULL,
                     soil_type   VARCHAR(120) NOT NULL,
-                    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    INDEX idx_user_events_user (user_uuid)
+                    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
                 """
             )
+            cur.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_user_events_user
+                ON user_events (user_uuid)
+                """
+            )
         conn.commit()
-        logger.info("✓ MySQL tables ready")
+        logger.info("✓ PostgreSQL tables ready")
     except Exception as e:
         conn.rollback()
         logger.error(f"✗ DB init error: {e}")
@@ -126,26 +103,14 @@ def verify_password(password: str, password_hash: str) -> bool:
 # ============================================================================
 
 def validate_registration(username: str, email: str, password: str) -> str | None:
-    """
-    Validate registration inputs.
-    Returns an error message string if invalid, or None if valid.
-    """
     if not username or len(username) < 3:
-        logger.warning(f"Registration validation failed — username too short: '{username}'")
         return "Username must be at least 3 characters."
-
     if not re.match(r'^[a-zA-Z0-9_]+$', username or ''):
-        logger.warning(f"Registration validation failed — invalid characters in username: '{username}'")
         return "Username can only contain letters, numbers, and underscores."
-
     if not email or "@" not in email:
-        logger.warning(f"Registration validation failed — invalid email: '{email}'")
         return "A valid email is required."
-
     if not password or len(password) < 6:
-        logger.warning("Registration validation failed — password too short")
         return "Password must be at least 6 characters."
-
     return None
 
 
@@ -154,10 +119,6 @@ def validate_registration(username: str, email: str, password: str) -> str | Non
 # ============================================================================
 
 def register_user(username: str, email: str, password: str, crop_name: str, plant_date: str, soil_type: str) -> dict:
-    """
-    Register a new user.
-    Returns { success: True } or { success: False, error: str }
-    """
     error = validate_registration(username, email, password)
     if error:
         return {"success": False, "error": error}
@@ -175,7 +136,6 @@ def register_user(username: str, email: str, password: str, crop_name: str, plan
 
     conn = get_db()
     try:
-        conn.start_transaction()
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -195,34 +155,29 @@ def register_user(username: str, email: str, password: str, crop_name: str, plan
         logger.info(f"New user registered: '{username.strip().lower()}'")
         return {"success": True}
 
-    except Exception as e:
+    except psycopg2.errors.UniqueViolation as e:
         conn.rollback()
         err = str(e).lower()
-        if "duplicate" in err and "username" in err:
-            logger.warning(f"Registration failed — username already taken: '{username}'")
+        if "username" in err:
             return {"success": False, "error": "Username already taken."}
-        if "duplicate" in err and "email" in err:
-            logger.warning(f"Registration failed — email already registered: '{email}'")
+        if "email" in err:
             return {"success": False, "error": "Email already registered."}
+        return {"success": False, "error": "Registration failed. Please try again."}
+    except Exception as e:
+        conn.rollback()
         logger.error(f"register_user unexpected error for '{username}': {e}")
         return {"success": False, "error": "Registration failed. Please try again."}
-
     finally:
         conn.close()
 
 
 def login_user(username_or_email: str, password: str) -> dict:
-    """
-    Authenticate a user by username or email.
-    Returns { success: True, user: dict } or { success: False, error: str }
-    """
     if not username_or_email or not password:
-        logger.warning("Login attempt with missing username or password")
         return {"success": False, "error": "Username and password are required."}
 
     conn = get_db()
     try:
-        with conn.cursor(dictionary=True) as cur:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             identifier = username_or_email.strip().lower()
             cur.execute(
                 """
@@ -235,14 +190,11 @@ def login_user(username_or_email: str, password: str) -> dict:
             row = cur.fetchone()
 
         if not row:
-            logger.warning(f"Login failed — user not found: '{username_or_email}'")
             return {"success": False, "error": "Invalid username or password."}
 
         if not verify_password(password, row["password_hash"]):
-            logger.warning(f"Login failed — wrong password for user: '{row['username']}'")
             return {"success": False, "error": "Invalid username or password."}
 
-        # Update last_login
         with conn.cursor() as cur:
             cur.execute(
                 "UPDATE users SET last_login = NOW() WHERE user_uuid = %s",
@@ -263,23 +215,19 @@ def login_user(username_or_email: str, password: str) -> dict:
     except Exception as e:
         logger.error(f"login_user unexpected error for '{username_or_email}': {e}")
         return {"success": False, "error": "Login failed. Please try again."}
-
     finally:
         conn.close()
 
 
 def get_user_by_id(user_id: str):
-    """Return a user dict by user_uuid, or None."""
     conn = get_db()
     try:
-        with conn.cursor(dictionary=True) as cur:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
                 "SELECT user_uuid, username, email, created_at FROM users WHERE user_uuid = %s",
                 (user_id,),
             )
             row = cur.fetchone()
-        if not row:
-            logger.warning(f"get_user_by_id — no user found for id: {user_id}")
         return dict(row) if row else None
     except Exception as e:
         logger.error(f"get_user_by_id error for id {user_id}: {e}")
@@ -289,10 +237,9 @@ def get_user_by_id(user_id: str):
 
 
 def get_latest_user_event(user_id: str):
-    """Return latest event details for a user_uuid, or None."""
     conn = get_db()
     try:
-        with conn.cursor(dictionary=True) as cur:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
                 """
                 SELECT crop_name, plant_date, soil_type, created_at
@@ -317,18 +264,15 @@ def get_latest_user_event(user_id: str):
 # ============================================================================
 
 def login_required(f):
-    """Decorator: protect a Flask route, returns 401 if not logged in."""
     @wraps(f)
     def decorated(*args, **kwargs):
         if "user_id" not in session:
-            logger.warning(f"Unauthorized access attempt to protected route")
             return jsonify({"success": False, "error": "Authentication required"}), 401
         return f(*args, **kwargs)
     return decorated
 
 
 def get_current_user():
-    """Return the currently logged-in user dict, or None."""
     user_id = session.get("user_id")
     if not user_id:
         return None

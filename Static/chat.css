@@ -597,19 +597,19 @@ body {
 
 /* Image backgrounds per card — local assets from ../Assets/ */
 .quick-prompt-btn:nth-child(1) {
-  background: url('../Assets/urea-sixteen_nine.webp') center/cover !important;
+  background: url('../Static/Assets/urea-sixteen_nine.webp') center/cover !important;
 }
 
 .quick-prompt-btn:nth-child(2) {
-  background: url('../Assets/Sensors.webp') center/cover !important;
+  background: url('../Static/Assets/Sensors.webp') center/cover !important;
 }
 
 .quick-prompt-btn:nth-child(3) {
-  background: url('../Assets/clock.webp') center/cover !important;
+  background: url('../Static/Assets/clock.webp') center/cover !important;
 }
 
 .quick-prompt-btn:nth-child(4) {
-  background: url('../Assets/Eco.webp') center/cover !important;
+  background: url('../Static/Assets/Eco.webp') center/cover !important;
 }
 
 /* Dark overlay so text is always readable */

@@ -22,7 +22,7 @@ import sqlite3
 import importlib.util
 import csv
 from dotenv import load_dotenv
-load_dotenv() 
+load_dotenv('config.env') 
 from flask import Flask, request, jsonify, render_template, send_from_directory, Response, stream_with_context
 from flask_cors import CORS
 from typing import Dict, Any
@@ -84,7 +84,7 @@ logger = logging.getLogger(__name__)
 
 # LLM Configuration
 OLLAMA_BASE_URL = "http://127.0.0.1:11434"
-MODEL_NAME = "gpt-oss:20b"
+MODEL_NAME = "qwen3.5:9b"
 DATASET_PATH = "data/fertilizer_dataset.csv"
 NPK_DATA_PATH = "data/fertilizer_npk_values.json"
 UPDATE_INTERVAL = 900  # 15 minutes
@@ -1112,3 +1112,4 @@ if __name__ == '__main__':
         debug=True,
         threaded=True
     )
+

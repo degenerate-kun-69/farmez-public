@@ -51,7 +51,7 @@ from dataloader import (
 # ============================================================================
 
 OLLAMA_BASE_URL = "http://127.0.0.1:11434"
-MODEL_NAME = "gpt-oss:20b"  # Local Ollama model
+MODEL_NAME = "qwen3.5:9b"  # Local Ollama model
 DATASET_PATH = "data/fertilizer_dataset.csv"  # Path to fertilizer dataset
 NPK_DATA_PATH = "data/fertilizer_npk_values.json"  # Path to NPK composition data
 UPDATE_INTERVAL = 900  # 15 minutes in seconds

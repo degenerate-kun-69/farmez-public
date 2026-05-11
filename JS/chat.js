@@ -3,6 +3,14 @@
    STATE
 ================================================================ */
 const API = window.location.origin;
+async function checkSession() {
+  try {
+    const res = await fetch(`${API}/api/auth/me`);
+    const data = await res.json();
+    if (data.success && data.user) { currentUser = data.user; enterApp(); }
+    else showAuthOverlay();
+  } catch(e) { showAuthOverlay(); }
+}
 let sessionId = 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
 let currentUser = null;
 let chats = {};
@@ -181,7 +189,7 @@ function hideAuthOverlay() {
     appShell.classList.remove('blurred');
   }, 260); // matches CSS transition duration
 }
-/*  IMP IMP UNCOMMENT LATER LABUBU*/
+/*  IMP IMP UNCOMMENT LATER LABUBU /
 // Check existing session on page load
 async function checkSession() {
   try {
@@ -192,17 +200,9 @@ async function checkSession() {
       enterApp();   // already logged in — skip overlay
       return;
     }
-  } catch(e) { /* not logged in */ }
+  } catch(e) { /* not logged in / }
   // no session — show overlay
   showAuthOverlay();
-}
-/* sonion remove this shit or hitler may rise 
-async function checkSession() {
-  currentUser = {
-    username: "Dev"
-  };
-
-  enterApp();
 }*/
 /* ================================================================
    SENSOR
@@ -1154,4 +1154,10 @@ function renderTable(tableLines) {
 /* ================================================================
    BOOT
 ================================================================ */
-window.addEventListener('DOMContentLoaded', checkSession);
+window.addEventListener('DOMContentLoaded', () => {
+  checkSession();
+  const regForm = document.getElementById('register-form');
+  if (regForm) regForm.addEventListener('submit', handleRegister);
+  const loginForm = document.getElementById('login-form');
+  if (loginForm) loginForm.addEventListener('submit', handleLogin);
+});
