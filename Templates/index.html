@@ -1,395 +1,416 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FarmEZ — Smart Agricultural Advisor</title>
+
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+
+  <link
+    href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap"
+    rel="stylesheet" />
+
   <link rel="stylesheet" href="../Static/chat.css" />
+  <link rel="stylesheet" href="../Static/dropdown.css" />
 </head>
+
 <body>
 
-<!-- APP SHELL -->
-<div id="app-shell">
+  <!-- APP SHELL -->
+  <div id="app-shell">
 
-  <!-- Sidebar overlay for mobile -->
-  <div class="sidebar-overlay" id="sidebar-overlay" onclick="closeSidebar()"></div>
+    <!-- Sidebar overlay for mobile -->
+    <div class="sidebar-overlay" id="sidebar-overlay" onclick="closeSidebar()"></div>
 
-  <aside class="sidebar" id="sidebar">
-    <div class="sidebar-header">
-      <div class="logo-row">
-        <div class="logo">
-          <div class="logo-icon">🌾</div>
-          Farm<span>EZ</span>
-        </div>
-        <div class="user-chip">
-          <div class="user-chip-avatar" id="user-avatar-letter">?</div>
-          <span id="user-display-name">User</span>
-        </div>
-      </div>
-      <button class="new-chat-btn" onclick="newChat()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        New Chat
-      </button>
-    </div>
+    <aside class="sidebar" id="sidebar">
 
-    <div class="sidebar-section-label">Recent Chats</div>
-    <div class="chat-history-list">
-      <ul class="chat-list" id="chat-list"></ul>
-    </div>
+      <div class="sidebar-header">
 
-    <div class="sidebar-footer">
-      <button class="sidebar-footer-btn" onclick="showSensorModal()">
-        <span class="btn-icon">📡</span>
-        Sensor Readings
-      </button>
-      <button class="sidebar-footer-btn" onclick="getRecommendation()">
-        <span class="btn-icon">✅</span>
-        Quick Recommendation
-      </button>
-      <button class="sidebar-footer-btn" onclick="openRagMetricsModal()">
-        <span class="btn-icon">📊</span>
-        RAG Metrics
-      </button>
-      <button class="sidebar-footer-btn danger" onclick="handleLogout()">
-        <span class="btn-icon">🚪</span>
-        Sign Out
-      </button>
-    </div>
-  </aside>
+        <div class="logo-row">
 
-  <div class="main-area">
-    <!-- TOP BAR: sensor images -->
-    <div class="top-bar">
-      <!-- Mobile hamburger -->
-      <button class="hamburger-btn" onclick="openSidebar()" title="Menu">☰</button>
-
-      <div class="model-badge">
-        <div class="model-dot"></div>
-        <span id="model-label">gpt-oss:20b</span>
-      </div>
-
-      <div class="sensor-strip">
-       <!-- Temperature -->
-  <span class="sensor-item" onclick="showSensorModal()" title="Temperature">
-    <span class="sensor-img-emoji" style="background:linear-gradient(135deg,#fff3e0,#ffcc80)">🌡️</span>
-    <span class="sensor-label">Temp</span>
-    <span class="sensor-value" id="s-temp">--</span><span style="font-size:12px;color:var(--text-muted);font-family:var(--mono);font-weight:700;">°C</span>
-  </span>
- 
-  <!-- Humidity -->
-  <span class="sensor-item" onclick="showSensorModal()" title="Humidity">
-    <span class="sensor-img-emoji" style="background:linear-gradient(135deg,#e3f2fd,#90caf9)">💧</span>
-    <span class="sensor-label">Humidity</span>
-    <span class="sensor-value" id="s-hum">--</span><span style="font-size:12px;color:var(--text-muted);font-family:var(--mono);font-weight:700;">%</span>
-  </span>
- 
-  <!-- Soil Moisture -->
-  <span class="sensor-item" onclick="showSensorModal()" title="Soil Moisture">
-    <span class="sensor-img-emoji" style="background:linear-gradient(135deg,#e8f5e9,#a5d6a7)">🌱</span>
-    <span class="sensor-label">Soil</span>
-    <span class="sensor-value" id="s-mois">--</span><span style="font-size:12px;color:var(--text-muted);font-family:var(--mono);font-weight:700;">%</span>
-  </span>
- 
-  <!-- Crop -->
-  <span class="sensor-item" onclick="showSensorModal()" title="Crop">
-    <span class="sensor-img-emoji" style="background:linear-gradient(135deg,#f1f8e9,#c5e1a5)">🌾</span>
-    <span class="sensor-label">Crop</span>
-    <span class="sensor-value" id="s-crop" style="font-size:13px;">--</span>
-  </span>
-
-      </div>
-    </div>
-
-    <!-- CHAT AREA -->
-    <div class="chat-viewport" id="chat-viewport">
-      <div class="chat-inner" id="chat-inner">
-        <div class="empty-state" id="empty-state">
-          <div class="empty-icon">
-            <img src="https://images.unsplash.com/photo-1500382017468-9049fed747ef?q=80&w=200&h=200&fit=crop" alt="Farm" />
+          <div class="logo">
+            <div class="logo-icon">🌾</div>
+            Farm<span>EZ</span>
           </div>
-          <div class="empty-title">What can I help with? 🌾</div>
-          <div class="empty-sub">Ask about fertilizers, soil health, crop stages, or get real-time sensor insights.</div>
-          <div class="quick-prompts">
-            <button class="quick-prompt-btn" onclick="quickSend('What fertilizer should I use for my current crop and soil conditions?')">
-              <div class="quick-prompt-content">
-                <span class="quick-prompt-label">Fertilizer</span>
-                <span class="quick-prompt-text">Recommend fertilizer for current conditions</span>
-              </div>
-            </button>
-            <button class="quick-prompt-btn" onclick="quickSend('What are the current sensor readings and what do they mean for my farm?')">
-              <div class="quick-prompt-content">
-                <span class="quick-prompt-label">Sensor</span>
-                <span class="quick-prompt-text">Interpret my sensor readings</span>
-              </div>
-            </button>
-            <button class="quick-prompt-btn" onclick="quickSend('When is the best time to apply fertilizer this week?')">
-              <div class="quick-prompt-content">
-                <span class="quick-prompt-label">Timing</span>
-                <span class="quick-prompt-text">Best time to apply fertilizer</span>
-              </div>
-            </button>
-            <button class="quick-prompt-btn" onclick="quickSend('What are sustainable farming practices to reduce environmental impact?')">
-              <div class="quick-prompt-content">
-                <span class="quick-prompt-label">Eco</span>
-                <span class="quick-prompt-text">Sustainable farming practices</span>
-              </div>
-            </button>
+
+          <div class="user-chip">
+            <div class="user-chip-avatar" id="user-avatar-letter">?</div>
+            <span id="user-display-name">User</span>
+          </div>
+
+        </div>
+
+        <button class="new-chat-btn" onclick="newChat()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+            <line x1="12" y1="5" x2="12" y2="19" />
+            <line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
+
+          New Chat
+        </button>
+
+      </div>
+
+      <div class="sidebar-section-label">Recent Chats</div>
+
+      <div class="chat-history-list">
+        <ul class="chat-list" id="chat-list"></ul>
+      </div>
+
+      <div class="sidebar-footer">
+
+        <button class="sidebar-footer-btn" onclick="showSensorModal()">
+          <span class="btn-icon">📡</span>
+          Sensor Readings
+        </button>
+
+        <button class="sidebar-footer-btn" onclick="getRecommendation()">
+          <span class="btn-icon">✅</span>
+          Quick Recommendation
+        </button>
+
+        <button class="sidebar-footer-btn danger" onclick="handleLogout()">
+          <span class="btn-icon">🚪</span>
+          Sign Out
+        </button>
+
+      </div>
+
+    </aside>
+
+    <!-- MAIN -->
+    <div class="main-area">
+
+      <!-- TOP BAR -->
+      <div class="top-bar">
+
+        <button class="hamburger-btn" onclick="openSidebar()">
+          ☰
+        </button>
+
+        <div class="model-badge">
+          <div class="model-dot"></div>
+          <span id="model-label">gpt-oss:20b</span>
+        </div>
+
+        <div class="sensor-strip">
+
+          <span class="sensor-item" onclick="showSensorModal()">
+            <span class="sensor-img-emoji">🌡️</span>
+            <span class="sensor-label">Temp</span>
+            <span class="sensor-value" id="s-temp">--</span>
+          </span>
+
+          <span class="sensor-item" onclick="showSensorModal()">
+            <span class="sensor-img-emoji">💧</span>
+            <span class="sensor-label">Humidity</span>
+            <span class="sensor-value" id="s-hum">--</span>
+          </span>
+
+          <span class="sensor-item" onclick="showSensorModal()">
+            <span class="sensor-img-emoji">🌱</span>
+            <span class="sensor-label">Soil</span>
+            <span class="sensor-value" id="s-mois">--</span>
+          </span>
+
+          <span class="sensor-item" onclick="showSensorModal()">
+            <span class="sensor-img-emoji">🌾</span>
+            <span class="sensor-label">Crop</span>
+            <span class="sensor-value" id="s-crop">--</span>
+          </span>
+
+        </div>
+
+      </div>
+
+      <!-- CHAT -->
+      <div class="chat-viewport" id="chat-viewport">
+
+        <div class="chat-inner" id="chat-inner">
+
+          <div class="empty-state" id="empty-state">
+
+            <div class="empty-icon">
+              <img src="https://images.unsplash.com/photo-1500382017468-9049fed747ef?q=80&w=200&h=200&fit=crop"
+                alt="Farm" />
+            </div>
+
+            <div class="empty-title">
+              What can I help with? 🌾
+            </div>
+
+            <div class="empty-sub">
+              Ask about fertilizers, soil health, crop stages,
+              or get real-time sensor insights.
+            </div>
+
+          </div>
+
+        </div>
+
+      </div>
+
+      <!-- INPUT -->
+      <div class="input-dock">
+
+        <div class="input-container">
+
+          <div class="input-box">
+
+            <textarea id="prompt" placeholder="Ask FarmEZ anything about your farm…" rows="1"
+              onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
+
+            <div class="input-actions">
+
+              <!-- RED MIC -->
+              <button class="icon-btn youtube-mic-btn" id="audio-btn" onclick="startRecording()" title="Voice input">
+                <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 1v11"></path>
+                  <rect x="8" y="1" width="8" height="14" rx="4"></rect>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                  <line x1="12" y1="19" x2="12" y2="23"></line>
+                  <line x1="8" y1="23" x2="16" y2="23"></line>
+                </svg>
+              </button>
+
+              <button class="send-btn" id="send-btn" onclick="sendMessage()">
+                ➤
+              </button>
+
+            </div>
+
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+
+  </div>
+
+  <!-- RECORDING BACKDROP -->
+  <!-- RECORDING BACKDROP -->
+  <div class="recording-backdrop" id="recording-backdrop"></div>
+
+  <!-- AUTH OVERLAY -->
+  <div id="auth-overlay" class="active">
+
+    <div class="auth-card">
+
+      <div class="auth-logo">
+
+        <div class="auth-logo-icon">🌾</div>
+
+        <div>
+          <div class="auth-logo-text">
+            Farm<span>EZ</span>
+          </div>
+
+          <div class="auth-logo-sub">
+            Smart Agricultural Advisor
           </div>
         </div>
-      </div>
-    </div>
 
-    <!-- INPUT -->
-    <div class="input-dock">
-      <div class="input-container">
-        <div class="input-box">
-          <textarea id="prompt" placeholder="Ask FarmEZ anything about your farm…" rows="1"
-            onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
-          <div class="input-actions">
-            <button class="icon-btn" id="audio-btn" onclick="startRecording()" title="Voice input">
-              🎤
-            </button>
-            <button class="send-btn" id="send-btn" onclick="sendMessage()">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-            </button>
-          </div>
-        </div>
-        <div class="input-hint">FarmEZ · Press Enter to send &nbsp;·&nbsp; Shift+Enter for new line</div>
       </div>
-    </div>
-  </div>
-</div>
 
-<!-- Voice recording popup (YouTube-style) -->
-<div class="recording-backdrop" id="recording-backdrop">
-  <div class="recording-label">🎤 Listening… tap mic to stop</div>
-  <div class="recording-waves">
-    <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
-  </div>
-</div>
+      <!-- TABS -->
+      <div class="auth-tabs">
 
-<!-- AUTH OVERLAY -->
-<div id="auth-overlay" class="active">
-  <div class="auth-card">
-    <div class="auth-logo">
-      <div class="auth-logo-icon">🌾</div>
-      <div>
-        <div class="auth-logo-text">Farm<span>EZ</span></div>
-        <div class="auth-logo-sub">Smart Agricultural Advisor</div>
-      </div>
-    </div>
+        <button class="auth-tab active" id="tab-login" onclick="switchTab('login')">
+          Sign In
+        </button>
 
-    <div class="auth-tabs">
-      <button class="auth-tab active" id="tab-login" onclick="switchTab('login')">Sign In</button>
-      <button class="auth-tab" id="tab-register" onclick="switchTab('register')">Create Account</button>
-    </div>
+        <button class="auth-tab" id="tab-register" onclick="switchTab('register')">
+          Create Account
+        </button>
 
-    <form id="login-form" class="auth-form" onsubmit="handleLogin(event)">
-      <div class="field-group">
-        <label class="field-label">Username or Email</label>
-        <input class="field-input" id="login-id" type="text" placeholder="your@email.com" autocomplete="username" required />
       </div>
-      <div class="field-group">
-        <label class="field-label">Password</label>
-        <input class="field-input" id="login-password" type="password" placeholder="••••••••" autocomplete="current-password" required />
-      </div>
-      <div class="auth-error" id="login-error"></div>
-      <button class="auth-btn" type="submit" id="login-btn">Sign In 🌾</button>
-    </form>
 
-    <form id="register-form" class="auth-form" style="display:none" onsubmit="handleRegister(event)">
-      <div class="field-group">
-        <label class="field-label">Username</label>
-        <input class="field-input" id="reg-username" type="text" placeholder="farmername" autocomplete="username" required />
-      </div>
-      <div class="field-group">
-        <label class="field-label">Email</label>
-        <input class="field-input" id="reg-email" type="email" placeholder="you@farm.com" autocomplete="email" required />
-      </div>
-      <div class="field-group">
-        <label class="field-label">Password</label>
-        <input class="field-input" id="reg-password" type="password" placeholder="min. 6 characters" autocomplete="new-password" required />
-      </div>
-      <div class="field-group">
-        <label class="field-label">Crop Name</label>
-        <select class="field-input" id="reg-crop" required>
-          <option value="" selected disabled>Select crop</option>
-          <option value="wheat">Wheat 🌾</option>
-          <option value="rice">Rice 🌾</option>
-          <option value="cotton">Cotton</option>
-          <option value="maize">Maize 🌽</option>
-          <option value="sugarcane">Sugarcane</option>
-        </select>
-      </div>
-      <div class="field-group">
-        <label class="field-label">Planting Date</label>
-        <input class="field-input" id="reg-plant-date" type="date" required />
-      </div>
-      <div class="field-group">
-        <label class="field-label">Soil Type</label>
-        <select class="field-input" id="reg-soil" required>
-          <option value="" selected disabled>Select soil type</option>
-          <option value="loam">Loam</option>
-          <option value="clay loam">Clay loam</option>
-          <option value="sandy loam">Sandy loam</option>
-          <option value="clay">Clay</option>
-          <option value="silty loam">Silty loam</option>
-        </select>
-      </div>
-      <div class="auth-error" id="register-error"></div>
-      <button class="auth-btn" type="submit" id="register-btn">Create Account 🌱</button>
-    </form>
-  </div>
-</div>
+      <!-- LOGIN -->
+      <form id="login-form" class="auth-form" onsubmit="handleLogin(event)">
 
-<!-- Sensor Modal -->
-<div class="modal-overlay" id="sensor-modal-overlay" onclick="closeSensorModal(event)">
-  <div class="sensor-modal">
-    <div class="modal-header">
-      <div class="modal-title">📡 Live Sensor Readings</div>
-      <button class="modal-close" onclick="closeSensorModalBtn()">✕</button>
-    </div>
-    <div class="sensor-grid">
-      <div class="sensor-card">
-        <div class="sensor-card-icon">🌡️</div>
-        <div class="sensor-card-label">Temperature</div>
-        <div class="sensor-card-value" id="m-temp">--</div>
-        <div class="sensor-card-unit">°C</div>
-      </div>
-      <div class="sensor-card">
-        <div class="sensor-card-icon">💧</div>
-        <div class="sensor-card-label">Humidity</div>
-        <div class="sensor-card-value" id="m-hum">--</div>
-        <div class="sensor-card-unit">%</div>
-      </div>
-      <div class="sensor-card">
-        <div class="sensor-card-icon">🌱</div>
-        <div class="sensor-card-label">Soil Moisture</div>
-        <div class="sensor-card-value" id="m-mois">--</div>
-        <div class="sensor-card-unit">%</div>
-      </div>
-      <div class="sensor-card">
-        <div class="sensor-card-icon">🪨</div>
-        <div class="sensor-card-label">Soil Type</div>
-        <div class="sensor-card-value" id="m-soil" style="font-size:16px">--</div>
-        <div class="sensor-card-unit">&nbsp;</div>
-      </div>
-      <div class="sensor-card">
-        <div class="sensor-card-icon">🌾</div>
-        <div class="sensor-card-label">Crop Type</div>
-        <div class="sensor-card-value" id="m-crop" style="font-size:16px">--</div>
-        <div class="sensor-card-unit">&nbsp;</div>
-      </div>
-      <div class="sensor-card">
-        <div class="sensor-card-icon">🔋</div>
-        <div class="sensor-card-label">Battery</div>
-        <div class="sensor-card-value" id="m-bat">--</div>
-        <div class="sensor-card-unit">%</div>
-      </div>
-    </div>
-    <div class="npk-panel" id="npk-panel">
-      <div class="npk-header">
-        <div class="npk-title">NPK Readings</div>
-        <div class="npk-warning" id="npk-warning"></div>
-      </div>
-      <div class="npk-values" id="npk-values">N: --  P: --  K: --</div>
-      <form class="npk-form" id="npk-form" onsubmit="submitNpk(event)">
         <div class="field-group">
-          <label class="field-label">Nitrogen (N)</label>
-          <input class="field-input" id="npk-n" type="number" step="any" />
+          <label class="field-label">Username or Email</label>
+
+          <input class="field-input" id="login-id" type="text" placeholder="your@email.com" required />
         </div>
+
         <div class="field-group">
-          <label class="field-label">Phosphorus (P)</label>
-          <input class="field-input" id="npk-p" type="number" step="any" />
+          <label class="field-label">Password</label>
+
+          <input class="field-input" id="login-password" type="password" placeholder="••••••••" required />
         </div>
-        <div class="field-group">
-          <label class="field-label">Potassium (K)</label>
-          <input class="field-input" id="npk-k" type="number" step="any" />
-        </div>
-        <button class="auth-btn" type="submit">Submit NPK</button>
+
+        <div class="auth-error" id="login-error"></div>
+
+        <button class="auth-btn" type="submit">
+          Sign In 🌾
+        </button>
+
       </form>
+
+      <!-- REGISTER -->
+      <form id="register-form" class="auth-form" style="display:none" onsubmit="handleRegister(event)">
+
+        <div class="field-group">
+          <label class="field-label">Username</label>
+
+          <input class="field-input" id="reg-username" type="text" placeholder="farmername" required />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label">Email</label>
+
+          <input class="field-input" id="reg-email" type="email" placeholder="you@farm.com" required />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label">Password</label>
+
+          <input class="field-input" id="reg-password" type="password" placeholder="min. 6 characters" required />
+        </div>
+
+        <!-- CUSTOM CROP PICKER -->
+        <div class="field-group">
+
+          <label class="field-label">Crop Name</label>
+
+          <button type="button" class="crop-picker-btn" id="crop-picker-btn" onclick="toggleCropPicker()">
+            <span id="selected-crop-text">
+              Select crop 🌱
+            </span>
+
+            <span>▾</span>
+          </button>
+
+          <!-- OVERLAY -->
+          <div class="crop-overlay" id="crop-overlay">
+
+            <div class="crop-picker-grid">
+
+              <button type="button" class="crop-card" onclick="selectCrop('wheat','Wheat 🌾')">
+                <img src="../Assets/wheat.webp" class="picker-image" />
+                <span>Wheat</span>
+              </button>
+
+              <button type="button" class="crop-card" onclick="selectCrop('rice','Rice 🌾')">
+                <img src="../Assets/long-grain-rice.webp" class="picker-image" />
+                <span>Rice</span>
+              </button>
+
+              <button type="button" class="crop-card" onclick="selectCrop('cotton','Cotton ☁️')">
+                <img src="../Assets/cotton.webp" class="picker-image" />
+                <span>Cotton</span>
+              </button>
+
+              <button type="button" class="crop-card" onclick="selectCrop('maize','Maize 🌽')">
+                <img src="../Assets/maize.webp" class="picker-image" />
+                <span>Maize</span>
+              </button>
+
+              <button type="button" class="crop-card" onclick="selectCrop('sugarcane','Sugarcane 🎋')">
+                <img src="../Assets/sugarcane.webp" class="picker-image" />
+                <span>Sugarcane</span>
+              </button>
+
+            </div>
+
+          </div>
+
+          <!-- hidden input -->
+          <input type="hidden" id="reg-crop" required />
+
+        </div>
+
+        <div class="field-group">
+
+          <label class="field-label">Planting Date</label>
+
+          <input class="field-input" id="reg-plant-date" type="date" required />
+
+        </div>
+
+        <!-- CUSTOM SOIL PICKER -->
+        <div class="field-group">
+
+          <label class="field-label">Soil Type</label>
+
+          <button type="button" class="crop-picker-btn" id="soil-picker-btn" onclick="toggleSoilPicker()">
+            <span id="selected-soil-text">
+              Select soil type
+            </span>
+
+            <span>▾</span>
+          </button>
+
+          <!-- OVERLAY -->
+          <div class="crop-overlay" id="soil-overlay">
+
+            <div class="crop-picker-grid">
+
+              <!-- LOAM -->
+              <button type="button" class="crop-card image-card" onclick="selectSoil('loam','Loam')">
+                <img src="../Assets/loam.webp" class="picker-image" />
+
+                <span>Loam</span>
+              </button>
+
+              <!-- CLAY -->
+              <button type="button" class="crop-card image-card" onclick="selectSoil('clay','Clay')">
+                <img src="../Assets/clay.webp" class="picker-image" />
+
+                <span>Clay</span>
+              </button>
+
+              <!-- SANDY -->
+              <button type="button" class="crop-card image-card" onclick="selectSoil('sandy','Sandy')">
+                <img src="../Assets/sandy.webp" class="picker-image" />
+
+                <span>Sandy</span>
+              </button>
+              <!-- CLAY LOAM -->
+              <button type="button" class="crop-card image-card" onclick="selectSoil('loam','Loam')">
+                <img src="../Assets/clay loam.webp" class="picker-image" />
+
+                <span>Clay Loam</span>
+              </button>
+              <!--Silty LOAM -->
+              <button type="button" class="crop-card image-card" onclick="selectSoil('loam','Loam')">
+                <img src="../Assets/silt loam.webp" class="picker-image" />
+
+                <span>Silty Loam</span>
+              </button>
+
+            </div>
+
+          </div>
+
+          <!-- hidden input -->
+          <input type="hidden" id="reg-soil" required />
+
+        </div>
+
+        <div class="auth-error" id="register-error"></div>
+
+        <button class="auth-btn" type="submit">
+          Create Account 🌱
+        </button>
+
+      </form>
+
     </div>
+
   </div>
-</div>
 
-<!-- RAG Metrics Modal -->
-<div class="modal-overlay" id="rag-metrics-modal-overlay" onclick="closeRagMetricsModal(event)">
-  <div class="sensor-modal rag-metrics-modal">
-    <div class="modal-header">
-      <div class="modal-title">📊 RAG Metrics Dashboard</div>
-      <button class="modal-close" onclick="closeRagMetricsModalBtn()">✕</button>
-    </div>
-    <div class="rag-toolbar">
-      <label for="rag-model-select">Model</label>
-      <select id="rag-model-select"></select>
-      <button class="new-chat-btn" id="rag-run-btn" onclick="runRagEvaluation()">Run Evaluation</button>
-    </div>
-    <div class="rag-meta" id="rag-meta">Loading setup...</div>
-    <div class="rag-summary-grid" id="rag-summary-grid"></div>
-    <div class="rag-chart-wrap">
-      <img id="rag-quality-chart" alt="RAG quality metrics chart" />
-    </div>
-    <div class="rag-chart-wrap">
-      <img id="rag-token-chart" alt="RAG token metrics chart" />
-    </div>
-  </div>
-</div>
+  <!-- JS -->
+  <script src="../JS/dropdown.js"></script>
+  <script src="../JS/chat.js"></script>
 
-<!-- Manual Sensor Input Modal -->
-<div class="modal-overlay" id="manual-sensor-modal" onclick="closeManualSensorModal(event)">
-  <div class="sensor-modal">
-    <div class="modal-header">
-      <div class="modal-title">⚠️ Manual Sensor Input Required</div>
-      <button class="modal-close" onclick="closeManualSensorModalBtn()">✕</button>
-    </div>
-    <div class="modal-body" id="manual-sensor-body">
-      <p class="modal-subtext" style="color:var(--text-muted);font-weight:600;margin-bottom:14px">Some sensor CSV files are missing. Enter values to continue.</p>
-      <form id="manual-sensor-form" onsubmit="submitManualSensorInput(event)"></form>
-    </div>
-  </div>
-</div>
-
-<audio id="audio-preview" style="display:none"></audio>
-
-<!-- Mobile sidebar JS helpers (injected alongside existing chat.js) -->
-<script>
-  function openSidebar() {
-    document.getElementById('sidebar').classList.add('show');
-    document.getElementById('sidebar-overlay').classList.add('show');
-  }
-  function closeSidebar() {
-    document.getElementById('sidebar').classList.remove('show');
-    document.getElementById('sidebar-overlay').classList.remove('show');
-  }
-
-  // Patch startRecording to show/hide backdrop
-  const _origStartRec = window.startRecording;
-  document.addEventListener('DOMContentLoaded', () => {
-    const audioBtn = document.getElementById('audio-btn');
-    const backdrop = document.getElementById('recording-backdrop');
-
-    if (audioBtn) {
-      const origClick = audioBtn.onclick;
-      audioBtn.onclick = function() {
-        // show backdrop
-        backdrop.classList.add('show');
-        if (origClick) origClick.call(this);
-      };
-    }
-
-    // Hide backdrop when recording stops (observe class removal)
-    const observer = new MutationObserver(() => {
-      const btn = document.getElementById('audio-btn');
-      if (btn && !btn.classList.contains('recording')) {
-        backdrop.classList.remove('show');
-      }
-    });
-    if (audioBtn) observer.observe(audioBtn, { attributes: true, attributeFilter: ['class'] });
-  });
-</script>
-<script src="../JS/chat.js"></script>
 </body>
+
 </html>

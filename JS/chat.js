@@ -3,7 +3,7 @@
    STATE
 ================================================================ */
 const API = window.location.origin;
-let sessionId = 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2,9);
+let sessionId = 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
 let currentUser = null;
 let chats = {};
 let currentChatId = null;
@@ -24,7 +24,7 @@ function switchTab(tab) {
   document.querySelectorAll('.auth-tab').forEach((t, i) => {
     t.classList.toggle('active', (i === 0 && tab === 'login') || (i === 1 && tab === 'register'));
   });
-  document.getElementById('login-form').style.display    = tab === 'login'    ? 'flex' : 'none';
+  document.getElementById('login-form').style.display = tab === 'login' ? 'flex' : 'none';
   document.getElementById('register-form').style.display = tab === 'register' ? 'flex' : 'none';
 }
 
@@ -47,13 +47,13 @@ async function handleLogin(e) {
   try {
     const res = await fetch(`${API}/api/auth/login`, {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({username_or_email: id, password: pw})
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username_or_email: id, password: pw })
     });
     const data = await res.json();
     if (data.success) { currentUser = data.user; enterApp(); }
     else showAuthError('login', data.error || 'Login failed.');
-  } catch(err) { showAuthError('login', 'Cannot reach server.'); }
+  } catch (err) { showAuthError('login', 'Cannot reach server.'); }
   btn.disabled = false; btn.textContent = 'Sign In';
 }
 
@@ -63,7 +63,7 @@ async function handleRegister(e) {
   const btn = document.getElementById('register-btn');
   btn.disabled = true; btn.textContent = 'Creating…';
   const username = document.getElementById('reg-username').value.trim();
-  const email    = document.getElementById('reg-email').value.trim();
+  const email = document.getElementById('reg-email').value.trim();
   const password = document.getElementById('reg-password').value;
   const cropName = document.getElementById('reg-crop').value.trim();
   const plantDate = document.getElementById('reg-plant-date').value;
@@ -71,7 +71,7 @@ async function handleRegister(e) {
   try {
     const res = await fetch(`${API}/api/auth/register`, {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         username,
         email,
@@ -86,18 +86,18 @@ async function handleRegister(e) {
       // auto-login after register
       const lr = await fetch(`${API}/api/auth/login`, {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({username_or_email: username, password})
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username_or_email: username, password })
       });
       const ld = await lr.json();
       if (ld.success) { currentUser = ld.user; enterApp(); }
     } else showAuthError('register', data.error || 'Registration failed.');
-  } catch(err) { showAuthError('register', 'Cannot reach server.'); }
+  } catch (err) { showAuthError('register', 'Cannot reach server.'); }
   btn.disabled = false; btn.textContent = 'Create Account';
 }
 
 async function handleLogout() {
-  try { await fetch(`${API}/api/auth/logout`, {method: 'POST'}); } catch(e) {}
+  try { await fetch(`${API}/api/auth/logout`, { method: 'POST' }); } catch (e) { }
   currentUser = null;
   if (sensorPollInterval) clearInterval(sensorPollInterval);
   // show overlay with blur
@@ -110,7 +110,7 @@ function enterApp() {
   // set user info in sidebar
   const initial = (currentUser.username || '?')[0].toUpperCase();
   document.getElementById('user-avatar-letter').textContent = initial;
-  document.getElementById('user-display-name').textContent  = currentUser.username || 'User';
+  document.getElementById('user-display-name').textContent = currentUser.username || 'User';
   requestLocationPermission();
   // start sensor polling
   fetchSensor();
@@ -164,15 +164,15 @@ async function loadSavedChats() {
 }
 
 function showAuthOverlay() {
-  const overlay   = document.getElementById('auth-overlay');
-  const appShell  = document.getElementById('app-shell');
+  const overlay = document.getElementById('auth-overlay');
+  const appShell = document.getElementById('app-shell');
   appShell.classList.add('blurred');
   overlay.classList.remove('hiding');
   overlay.classList.add('active');
 }
 
 function hideAuthOverlay() {
-  const overlay  = document.getElementById('auth-overlay');
+  const overlay = document.getElementById('auth-overlay');
   const appShell = document.getElementById('app-shell');
   // animate out
   overlay.classList.add('hiding');
@@ -196,14 +196,14 @@ async function checkSession() {
   // no session — show overlay
   showAuthOverlay();
 }
-/*/ sonion remove this shit or hitler may rise 
+/* sonion remove this shit or hitler may rise 
 async function checkSession() {
   currentUser = {
     username: "Dev"
   };
 
   enterApp();
-}
+}*/
 /* ================================================================
    SENSOR
 ================================================================ */
@@ -211,24 +211,24 @@ async function fetchSensor(forceNew = false) {
   try {
     const url = forceNew ? `${API}/api/sensor?force_new=true` : `${API}/api/sensor`;
     const res = await fetch(url);
-    const d   = await res.json();
+    const d = await res.json();
     if (d.success && d.data) {
-      const s    = d.data;
+      const s = d.data;
       const temp = s.temperature?.toFixed(1) || '--';
-      const hum  = s.humidity?.toFixed(1)    || '--';
-      const mois = s.moisture?.toFixed(1)    || '--';
+      const hum = s.humidity?.toFixed(1) || '--';
+      const mois = s.moisture?.toFixed(1) || '--';
       // top bar
       document.getElementById('s-temp').textContent = temp;
-      document.getElementById('s-hum').textContent  = hum;
+      document.getElementById('s-hum').textContent = hum;
       document.getElementById('s-mois').textContent = mois;
       document.getElementById('s-crop').textContent = s.crop_type || '--';
       // modal
       document.getElementById('m-temp').textContent = temp;
-      document.getElementById('m-hum').textContent  = hum;
+      document.getElementById('m-hum').textContent = hum;
       document.getElementById('m-mois').textContent = mois;
       document.getElementById('m-soil').textContent = s.soil_type || '--';
       document.getElementById('m-crop').textContent = s.crop_type || '--';
-      document.getElementById('m-bat').textContent  = s.battery_level || '--';
+      document.getElementById('m-bat').textContent = s.battery_level || '--';
 
       updateNpkDisplay(s);
 
@@ -246,7 +246,7 @@ async function fetchSensor(forceNew = false) {
         showManualSensorModal(remainingMissing);
       }
     }
-  } catch(e) {}
+  } catch (e) { }
 }
 
 function showSensorModal() {
@@ -269,7 +269,7 @@ function requestLocationPermission() {
         lon: pos.coords.longitude
       };
     },
-    () => {},
+    () => { },
     { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 }
   );
 }
@@ -338,7 +338,7 @@ async function autoFillMissingFromWeather(missingFields, sensorData) {
       setTimeout(() => fetchSensor(true), 2000);
       return Object.keys(values);
     }
-  } catch (e) {}
+  } catch (e) { }
 
   return [];
 }
@@ -424,7 +424,7 @@ async function submitNpk(e) {
       hideNpkWarning();
       fetchSensor();
     }
-  } catch(e) {}
+  } catch (e) { }
 }
 
 function closeManualSensorModalBtn() {
@@ -454,7 +454,7 @@ async function submitManualSensorInput(e) {
       closeManualSensorModalBtn();
       setTimeout(() => fetchSensor(true), 2000);
     }
-  } catch(e) {}
+  } catch (e) { }
 }
 
 /* ================================================================
@@ -570,8 +570,8 @@ async function runRagEvaluation() {
    CHAT
 ================================================================ */
 function newChat() {
-  currentChatId    = 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2,9);
-  currentMessages  = [];
+  currentChatId = 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
+  currentMessages = [];
   chats[currentChatId] = { title: 'New Chat', messages: [], updatedAt: new Date().toISOString() };
   sessionId = currentChatId;
   document.getElementById('chat-inner').innerHTML = buildEmptyState();
@@ -587,13 +587,13 @@ function buildEmptyState() {
     <div class="empty-sub">Ask about fertilizers, soil health, crop stages, or get real-time sensor insights.</div>
     <div class="quick-prompts">
       <button class="quick-prompt-btn" onclick="quickSend('What fertilizer should I use for my current crop and soil conditions?')">
-        <span class="quick-prompt-label">Fertilizer</span>Recommend fertilizer for current conditions</button>
+        <span class="quick-prompt-label">Fertilizer</span></button>
       <button class="quick-prompt-btn" onclick="quickSend('What are the current sensor readings and what do they mean for my farm?')">
-        <span class="quick-prompt-label">Sensor</span>Interpret my sensor readings</button>
+        <span class="quick-prompt-label">Sensor</span></button>
       <button class="quick-prompt-btn" onclick="quickSend('When is the best time to apply fertilizer this week?')">
-        <span class="quick-prompt-label">Timing</span>Best time to apply fertilizer</button>
+        <span class="quick-prompt-label">Timing</span></button>
       <button class="quick-prompt-btn" onclick="quickSend('What are sustainable farming practices to reduce environmental impact?')">
-        <span class="quick-prompt-label">Eco</span>Sustainable farming practices</button>
+        <span class="quick-prompt-label">Sustainability</span></button>
     </div>
   </div>`;
 }
@@ -609,19 +609,19 @@ function updateChatList() {
   Object.entries(chats)
     .sort((a, b) => (b[1].updatedAt || '').localeCompare(a[1].updatedAt || ''))
     .forEach(([id, chat]) => {
-    const li = document.createElement('li');
-    li.className = 'chat-history-item' + (id === currentChatId ? ' active' : '');
-    li.innerHTML = `<span class="chat-dot"></span>${escapeHtml(chat.title)}`;
-    li.onclick = () => loadChat(id);
-    ul.appendChild(li);
-  });
+      const li = document.createElement('li');
+      li.className = 'chat-history-item' + (id === currentChatId ? ' active' : '');
+      li.innerHTML = `<span class="chat-dot"></span>${escapeHtml(chat.title)}`;
+      li.onclick = () => loadChat(id);
+      ul.appendChild(li);
+    });
 }
 
 function loadChat(id) {
-  currentChatId   = id;
-  sessionId       = id;
+  currentChatId = id;
+  sessionId = id;
   currentMessages = chats[id].messages || [];
-  const inner     = document.getElementById('chat-inner');
+  const inner = document.getElementById('chat-inner');
   inner.innerHTML = '';
   currentMessages.forEach(m => appendMessage(m.sender, m.content, false));
   updateChatList();
@@ -643,7 +643,7 @@ function appendMessage(sender, content, save = true) {
 
   const bubble = document.createElement('div');
   bubble.className = `message-bubble ${sender === 'ai' ? 'ai' : 'user'}`;
-  bubble.innerHTML  = sender === 'ai' ? renderMarkdown(content) : escapeHtml(content);
+  bubble.innerHTML = sender === 'ai' ? renderMarkdown(content) : escapeHtml(content);
 
   wrapper.appendChild(avatar);
   wrapper.appendChild(bubble);
@@ -723,7 +723,7 @@ function scrollToBottom() {
 
 async function sendMessage() {
   if (isStreaming) return;
-  const ta   = document.getElementById('prompt');
+  const ta = document.getElementById('prompt');
   const text = ta.value.trim();
   if (!text) return;
   ta.value = ''; autoResize(ta);
@@ -734,9 +734,9 @@ async function sendMessage() {
   isStreaming = true;
 
   try {
-    const res  = await fetch(`${API}/api/chat/stream`, {
+    const res = await fetch(`${API}/api/chat/stream`, {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: text, session_id: sessionId })
     });
 
@@ -745,7 +745,7 @@ async function sendMessage() {
       try {
         const data = await res.json();
         errMsg = data.error || errMsg;
-      } catch (e) {}
+      } catch (e) { }
       streamBubble.innerHTML = renderMarkdown('⚠️ Error: ' + errMsg);
       currentMessages.push({ sender: 'ai', content: '⚠️ Error: ' + errMsg });
       return;
@@ -796,7 +796,7 @@ async function sendMessage() {
     }
     updateChatList();
     speakText(fullText);
-  } catch(err) {
+  } catch (err) {
     streamBubble.innerHTML = renderMarkdown('⚠️ Cannot connect to server. Make sure Flask is running.');
     currentMessages.push({ sender: 'ai', content: '⚠️ Cannot connect to server. Make sure Flask is running.' });
   } finally {
@@ -820,8 +820,8 @@ async function startRecording() {
   if (isRecording) { mediaRecorder?.stop(); return; }
 
   if (!window.isSecureContext &&
-      window.location.hostname !== 'localhost' &&
-      window.location.hostname !== '127.0.0.1') {
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1') {
     alert('Microphone requires HTTPS on network. Access via https:// or localhost.');
     return;
   }
@@ -830,11 +830,16 @@ async function startRecording() {
   }
 
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
-    mediaRecorder  = new MediaRecorder(stream);
-    audioChunks    = [];
-    isRecording    = true;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mediaRecorder = new MediaRecorder(stream);
+    audioChunks = [];
+    isRecording = true;
+
     document.getElementById('audio-btn').classList.add('recording');
+
+    document
+      .getElementById('recording-backdrop')
+      .classList.add('show');
 
     mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
     mediaRecorder.onstop = async () => {
@@ -842,14 +847,18 @@ async function startRecording() {
       stream.getTracks().forEach(t => t.stop());
       document.getElementById('audio-btn').classList.remove('recording');
 
-      const blob = new Blob(audioChunks, {type: 'audio/webm'});
+      document
+        .getElementById('recording-backdrop')
+        .classList.remove('show');
+
+      const blob = new Blob(audioChunks, { type: 'audio/webm' });
       addLoadingBubble();
       try {
         const fd = new FormData();
         fd.append('audio', blob, 'rec.webm');
         fd.append('language', 'en-IN');
-        const res = await fetch(`${API}/api/transcribe`, {method: 'POST', body: fd});
-        const d   = await res.json();
+        const res = await fetch(`${API}/api/transcribe`, { method: 'POST', body: fd });
+        const d = await res.json();
         removeLoadingBubble();
         if (d.success) {
           document.getElementById('prompt').value = d.text;
@@ -858,7 +867,7 @@ async function startRecording() {
         } else {
           appendMessage('ai', '⚠️ ' + (d.error || 'Could not transcribe audio'));
         }
-      } catch(e) {
+      } catch (e) {
         removeLoadingBubble();
         appendMessage('ai', '⚠️ Audio transcription failed.');
       }
@@ -866,10 +875,14 @@ async function startRecording() {
 
     mediaRecorder.start();
     setTimeout(() => { if (isRecording) mediaRecorder.stop(); }, 30000);
-  } catch(e) {
+  } catch (e) {
     alert('Microphone error: ' + e.message);
     isRecording = false;
     document.getElementById('audio-btn').classList.remove('recording');
+
+    document
+      .getElementById('recording-backdrop')
+      .classList.remove('show');
   }
 }
 
@@ -935,7 +948,7 @@ function cleanEscapes(s) {
 
 function renderMarkdown(text) {
   if (!text) return '';
- 
+
   // ── 1. Normalise escape sequences ──────────────────────────────
   // The LLM stream sends literal "\n" (two chars), not a real newline.
   // Fix that first, before anything else touches the string.
@@ -945,7 +958,7 @@ function renderMarkdown(text) {
     .replace(/\\t/g, '\t')
     .replace(/\\\\/g, '\\')
     .replace(/\r\n|\r/g, '\n');
- 
+
   // ── 2. Lift fenced code blocks out ─────────────────────────────
   // Pull them into a side-array so markdown inside code isn't parsed.
   const codeBlocks = [];
@@ -959,46 +972,46 @@ function renderMarkdown(text) {
     );
     return `\x00CODE${idx}\x00`;
   });
- 
+
   // ── 3. Line-by-line processing ──────────────────────────────────
   // IMPORTANT: we escape HTML *per token* (inside inlineFormat / renderTable),
   // NOT on the whole string up front.  That's what the old code got wrong —
   // escaping first turns "**bold**" into "**bold**" and the bold
   // regex never matches.
-  const lines  = src.split('\n');
+  const lines = src.split('\n');
   const output = [];
   let inUl = false;
   let inOl = false;
- 
+
   const flushLists = () => {
     if (inUl) { output.push('</ul>'); inUl = false; }
     if (inOl) { output.push('</ol>'); inOl = false; }
   };
- 
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trimEnd();
- 
+
     // Code-block placeholder — restore later
     if (/^\x00CODE\d+\x00$/.test(line.trim())) {
       flushLists();
       output.push(line.trim());
       continue;
     }
- 
+
     // Setext H1  (underlined with ===)
     if (i + 1 < lines.length && /^=+\s*$/.test(lines[i + 1]) && line.trim()) {
       flushLists();
       output.push(`<h1>${inlineFormat(escapeHtml(line))}</h1>`);
       i++; continue;
     }
- 
+
     // Setext H2  (underlined with ---)
     if (i + 1 < lines.length && /^-+\s*$/.test(lines[i + 1]) && line.trim()) {
       flushLists();
       output.push(`<h2>${inlineFormat(escapeHtml(line))}</h2>`);
       i++; continue;
     }
- 
+
     // ATX headings  # … ######
     const hMatch = line.match(/^(#{1,6})\s+(.*)/);
     if (hMatch) {
@@ -1007,14 +1020,14 @@ function renderMarkdown(text) {
       output.push(`<h${lvl}>${inlineFormat(escapeHtml(hMatch[2].trimEnd()))}</h${lvl}>`);
       continue;
     }
- 
+
     // Horizontal rule  --- / *** / ___ (3+ chars)
     if (/^(\s*[-*_]){3,}\s*$/.test(line)) {
       flushLists();
       output.push('<hr>');
       continue;
     }
- 
+
     // Unordered list  - / * / + / • / ✓
     const ulMatch = line.match(/^(\s*)[-*+•✓]\s+(.*)/);
     if (ulMatch) {
@@ -1026,7 +1039,7 @@ function renderMarkdown(text) {
       output.push(`<li>${inlineFormat(escapeHtml(ulMatch[2]))}</li>`);
       continue;
     }
- 
+
     // Ordered list  1. / 2) etc.
     const olMatch = line.match(/^(\s*)\d+[.)]\s+(.*)/);
     if (olMatch) {
@@ -1038,7 +1051,7 @@ function renderMarkdown(text) {
       output.push(`<li>${inlineFormat(escapeHtml(olMatch[2]))}</li>`);
       continue;
     }
- 
+
     // Pipe table  |…|…|
     if (/^\s*\|/.test(line)) {
       flushLists();
@@ -1050,27 +1063,27 @@ function renderMarkdown(text) {
       output.push(renderTable(tableLines));
       continue;
     }
- 
+
     // Blank line → paragraph break
     if (line.trim() === '') {
       flushLists();
       output.push('');
       continue;
     }
- 
+
     // Regular paragraph
     flushLists();
     output.push(`<p>${inlineFormat(escapeHtml(line))}</p>`);
   }
- 
+
   flushLists();
- 
+
   // ── 4. Tidy up & restore code blocks ───────────────────────────
   let html = output.join('\n').replace(/(\n\s*){3,}/g, '\n\n');
   html = html.replace(/\x00CODE(\d+)\x00/g, (_, i) => codeBlocks[Number(i)] || '');
   return html;
 }
- 
+
 // ── Inline formatter ────────────────────────────────────────────
 // Runs AFTER escapeHtml so the source is already safe;
 // we only add controlled HTML tags here.
@@ -1094,17 +1107,17 @@ function inlineFormat(s) {
   );
   return s;
 }
- 
+
 // ── Pipe-table renderer ─────────────────────────────────────────
 function renderTable(tableLines) {
   const parseRow = (line) =>
     line.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
- 
+
   // Separator row index (contains ---)
   const sepIdx = tableLines.findIndex(l => /^\s*\|[\s\-:|]+\|\s*$/.test(l));
- 
+
   let html = '<table>';
- 
+
   if (sepIdx > 0) {
     html += '<thead>';
     for (let i = 0; i < sepIdx; i++) {
@@ -1134,7 +1147,7 @@ function renderTable(tableLines) {
     });
     html += '</tbody>';
   }
- 
+
   return html + '</table>';
 }
 
