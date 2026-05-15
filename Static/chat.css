@@ -952,6 +952,12 @@ body {
   color: var(--text);
 }
 
+.tts-btn.active {
+  background: var(--green-light);
+  border-color: var(--green);
+  color: var(--green);
+}
+
 /* ── Voice recording — YouTube-style popup ─────────────────── */
 .icon-btn.recording {
   position: fixed;

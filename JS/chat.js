@@ -23,6 +23,7 @@ let ragSetupLoaded = false;
 let userLocation = null;
 let weatherFillInProgress = false;
 let lastWeatherFetchAt = 0;
+const TTS_STORAGE_KEY = 'farmez_tts_enabled';
 let ttsEnabled = true;
 
 /* ================================================================
@@ -888,14 +889,83 @@ async function startRecording() {
 
 function speakText(text) {
   if (!ttsEnabled || !window.speechSynthesis || !text) return;
-  const clean = String(text).replace(/\s+/g, ' ').trim();
+  const clean = normalizeTtsText(text);
   if (!clean) return;
-  const utterance = new SpeechSynthesisUtterance(clean);
-  utterance.lang = 'en-IN';
-  utterance.rate = 1.0;
-  utterance.pitch = 1.0;
+  const chunks = splitTtsText(clean, 220);
+  const utterances = chunks.map((chunk) => {
+    const utterance = new SpeechSynthesisUtterance(chunk);
+    utterance.lang = 'en-IN';
+    utterance.rate = 1.0;
+    utterance.pitch = 1.0;
+    return utterance;
+  });
+
   window.speechSynthesis.cancel();
-  window.speechSynthesis.speak(utterance);
+  for (let i = 0; i < utterances.length; i++) {
+    window.speechSynthesis.speak(utterances[i]);
+  }
+}
+
+function normalizeTtsText(text) {
+  let clean = String(text);
+  clean = clean.replace(/```[\s\S]*?```/g, '');
+  clean = clean.replace(/`([^`]+)`/g, '$1');
+  clean = clean.replace(/!\[[^\]]*\]\([^)]*\)/g, '');
+  clean = clean.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+  clean = clean.replace(/^\s*[-*+]\s+/gm, '');
+  clean = clean.replace(/^\s*\d+\.\s+/gm, '');
+  clean = clean.replace(/[#>*_~]+/g, '');
+  clean = clean.replace(/[-_,.]+/g, ' ');
+  clean = clean.replace(/\|/g, ' ');
+  clean = clean.replace(/[ \t]+/g, ' ');
+  clean = clean.replace(/\n{3,}/g, '\n\n');
+  return clean.replace(/\s+/g, ' ').trim();
+}
+
+function splitTtsText(text, maxLen) {
+  const words = text.split(' ');
+  const chunks = [];
+  let current = '';
+
+  words.forEach((word) => {
+    if (!word) return;
+    const next = current ? `${current} ${word}` : word;
+    if (next.length > maxLen && current) {
+      chunks.push(current);
+      current = word;
+    } else {
+      current = next;
+    }
+  });
+
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+function toggleTts() {
+  ttsEnabled = !ttsEnabled;
+  localStorage.setItem(TTS_STORAGE_KEY, String(ttsEnabled));
+  updateTtsButton();
+  if (!ttsEnabled && window.speechSynthesis) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+function updateTtsButton() {
+  const btn = document.getElementById('tts-btn');
+  if (!btn) return;
+  btn.classList.toggle('active', ttsEnabled);
+  btn.setAttribute('aria-pressed', String(ttsEnabled));
+  btn.title = ttsEnabled ? 'Text to speech: on' : 'Text to speech: off';
+  btn.textContent = ttsEnabled ? '🔊' : '🔇';
+}
+
+function loadTtsPreference() {
+  const saved = localStorage.getItem(TTS_STORAGE_KEY);
+  if (saved === 'true' || saved === 'false') {
+    ttsEnabled = saved === 'true';
+  }
+  updateTtsButton();
 }
 
 /* ================================================================
@@ -1156,6 +1226,7 @@ function renderTable(tableLines) {
 ================================================================ */
 window.addEventListener('DOMContentLoaded', () => {
   checkSession();
+  loadTtsPreference();
   const regForm = document.getElementById('register-form');
   if (regForm) regForm.addEventListener('submit', handleRegister);
   const loginForm = document.getElementById('login-form');
