@@ -447,31 +447,28 @@ def get_application_schedule(days_ahead: int = 7) -> str:
     return f"""Fertilizer Application Schedule (Next {days_ahead} Days):
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-📅 CURRENT CONDITIONS:
+CURRENT CONDITIONS:
 • Crop: {reading['crop_type']}
 • Temperature: {reading['temperature']:.1f}°C
 • Humidity: {reading['humidity']:.1f}%
 • Soil Moisture: {reading['moisture']:.1f}%
 
-⏰ OPTIMAL APPLICATION TIME:
+OPTIMAL APPLICATION TIME:
 • Best Time: Early morning (6-8 AM) or Late evening (4-6 PM)
 • Avoid midday application (high temperature, high evaporation)
 • Check weather forecast before application
 
-📋 RECOMMENDED SCHEDULE:
+RECOMMENDED SCHEDULE:
 1. Day 1-2: Basal application (if not already done)
 2. Day 7-10: First top dressing (vegetative stage)
-3. Day 21-25: Second top dressing (reproductive stage)
-4. Day 35-40: Final application (grain filling/fruiting)
-
-⚠️  IMPORTANT REMINDERS:
+IMPORTANT REMINDERS:
 ✓ Avoid application before heavy rain (check forecast)
 ✓ Ensure soil moisture level is 40-60% for best absorption
 ✓ Apply in cool hours to minimize nutrient volatilization
 ✓ Maintain 10m buffer zone from water bodies
 ✓ Calibrate equipment before each application
 
-🌦️  WEATHER CONSIDERATIONS:
+WEATHER CONSIDERATIONS:
 • Current moisture ({reading['moisture']:.1f}%) is {'ADEQUATE' if reading['moisture'] > 35 else 'LOW'}
 • Current temperature ({reading['temperature']:.1f}°C) is {'SUITABLE' if 20 < reading['temperature'] < 32 else 'EXTREME'}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
