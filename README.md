@@ -1,7 +1,7 @@
 # Farm EZ
 
 An intelligent agricultural advisory system that helps farmers optimize fertilizer usage while minimizing environmental impact. Built with LangChain V1.0, Ollama, and AMD ROCm/Nvidia CUDA GPU acceleration.
-
+![Demo](demo.gif)
 <video controls autoplay>
   <source src="demo.mp4" type="video/mp4" />
   Your browser does not support the video tag.
