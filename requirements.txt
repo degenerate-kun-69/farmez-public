@@ -92,7 +92,7 @@ packaging==25.0
 pandas==2.3.3
 pillow==11.3.0
 platformdirs==4.9.2
-pocketsphinx==5.0.4
+# pocketsphinx removed for cloud/serverless compatibility
 propcache==0.4.1
 pyarrow==23.0.1
 PyAudio==0.2.14
