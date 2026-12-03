@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: fertilizer-model
+Version: 1.0.0
+Summary: Fertilizer advisory pure-function pipeline engines
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Requires-Dist: pandas>=2.0.0
+Requires-Dist: requests>=2.31.0
+Requires-Dist: requests-cache>=1.1.0
+Requires-Dist: retry-requests>=0.3.0
+Requires-Dist: openmeteo-requests>=1.1.0

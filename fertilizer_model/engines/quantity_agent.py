@@ -1,13 +1,15 @@
 # engines/quantity_agent.py
-from utils.kb_loader import load_fertilizer_kb
+from utils.kb_loader import load_fertilizer_kb, load_crop_kb
 FERT_KB = load_fertilizer_kb()
+CROP_KB = load_crop_kb()
 
-def compute_fertilizer_quantity(fertilizer_key, deficiency_summary, soil_type, stage, rainfall_24h):
+def compute_fertilizer_quantity(fertilizer_key, deficiency_summary, soil_type, stage, rainfall_24h, crop=None):
     """
     Returns required kg/ha for the given fertilizer to address the deficiency.
     Approach:
       - If fertilizer provides multiple nutrients, compute kg needed to fill the highest-priority nutrient
       - Adjust for soil type (sandy -> +15% loss), rainfall (if heavy -> reduce and delay), splits
+      - If no deficiency, provide maintenance fertilization based on crop stage requirements
     """
     kb = FERT_KB[fertilizer_key]
     comp = kb.get('composition', {})
@@ -26,12 +28,30 @@ def compute_fertilizer_quantity(fertilizer_key, deficiency_summary, soil_type, s
             priority_score = score
             priority = n
 
-    # if no deficiency for priority nutrient -> recommend 0
+    # If no deficiency for any priority nutrient, use crop stage requirements for maintenance
+    is_maintenance = False
     if priority is None or deficiency_summary[priority]['level'] == 'none':
-        return {"fertilizer": fertilizer_key, "kg_per_ha": 0, "reason": "no deficiency for fertilizer nutrients"}
+        if crop and crop in CROP_KB:
+            # Use crop stage requirements as maintenance target
+            crop_req = CROP_KB[crop]
+            stage_req = crop_req.get('nutrient_requirement_kg_per_hectare', {}).get('stages', {}).get(stage, {})
+            if stage_req:
+                # Find the nutrient this fertilizer provides that has a stage requirement
+                for n in candidate_nuts:
+                    if stage_req.get(n, 0) > 0:
+                        priority = n
+                        priority_score = stage_req[n]
+                        is_maintenance = True
+                        break
+        if not is_maintenance:
+            return {"fertilizer": fertilizer_key, "kg_per_ha": 0, "reason": "no deficiency or stage requirement for fertilizer nutrients"}
 
-    # kg fertilizer = deficiency_amount / (percent_nutrient / 100)
-    needed_nutrient_kg = deficiency_summary[priority]['deficiency_kg_per_ha']
+    # kg fertilizer = needed_nutrient_kg / (percent_nutrient / 100)
+    if is_maintenance:
+        needed_nutrient_kg = priority_score  # Use stage requirement directly for maintenance
+    else:
+        needed_nutrient_kg = deficiency_summary[priority]['deficiency_kg_per_ha']
+
     fert_percent = comp.get(priority, 0)
     if fert_percent <= 0:
         return {"fertilizer": fertilizer_key, "kg_per_ha": 0, "reason": f"{fertilizer_key} doesn't supply {priority}"}
@@ -63,5 +83,6 @@ def compute_fertilizer_quantity(fertilizer_key, deficiency_summary, soil_type, s
         "raw_qty": round(raw_qty,2),
         "adjustment_factor": round(adj,2),
         "delay": delay,
-        "priority_nutrient": priority
+        "priority_nutrient": priority,
+        "is_maintenance": is_maintenance
     }

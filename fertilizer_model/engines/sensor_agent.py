@@ -15,7 +15,7 @@ Expected keys in `data`:
        (defaults: rainfall_24h=0, temp=25, humidity=60, wind_speed=10)
 """
 
-from services.weather_service import get_weather_for_city
+from ..services.weather_service import get_weather_for_city
 
 
 # ---------------------------------------------------------------------------

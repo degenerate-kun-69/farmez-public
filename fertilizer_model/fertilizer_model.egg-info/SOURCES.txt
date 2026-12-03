@@ -1,0 +1,8 @@
+pyproject.toml
+fertilizer_model.egg-info/PKG-INFO
+fertilizer_model.egg-info/SOURCES.txt
+fertilizer_model.egg-info/dependency_links.txt
+fertilizer_model.egg-info/requires.txt
+fertilizer_model.egg-info/top_level.txt
+services/weather_service.py
+utils/kb_loader.py

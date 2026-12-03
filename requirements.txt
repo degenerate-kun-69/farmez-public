@@ -79,7 +79,10 @@ nest-asyncio==1.6.0
 networkx==3.5
 niquests==3.17.0
 numpy==2.3.3
-ollama==0.6.1
+# ollama==0.6.1  # Replaced by Gemini API
+langchain-google-genai>=2.0.0
+google-generativeai>=0.8.0
+mcp>=1.0.0
 openai==2.8.1
 openmeteo_requests==1.7.5
 openmeteo_sdk==1.25.0
@@ -91,7 +94,6 @@ pillow==11.3.0
 platformdirs==4.9.2
 pocketsphinx==5.0.4
 propcache==0.4.1
-psycopg2-binary==2.9.11
 pyarrow==23.0.1
 PyAudio==0.2.14
 pycparser==2.23
