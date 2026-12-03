@@ -20,3 +20,5 @@ certs
 ./certs
 *.db
 .buildozer/
+.buildozer
+.buildozer/
