@@ -1,0 +1,25 @@
+{
+  "name": "farm-ez-frontend",
+  "compatibility_date": "2024-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "frontend/dist"
+  },
+  "vars": {
+    "GEMINI_API_KEY": "",
+    "ENVIRONMENT": "production"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "SESSIONS",
+      "id": "sessions_ns_id"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "farm-ez-chat",
+      "database_id": "d1_db_id"
+    }
+  ]
+}
