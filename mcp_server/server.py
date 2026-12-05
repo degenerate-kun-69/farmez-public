@@ -10,17 +10,14 @@ from pathlib import Path
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from mcp.server import MCPServer
-from mcp.types import Tool
+from mcp.server.fastmcp import FastMCP
 
 from mcp_server.tools import MCP_TOOLS, TOOL_HANDLERS
 
 
-# Create MCP server (using MCP 2.3.0 API)
-server = MCPServer(
+# Create MCP server using FastMCP (MCP 1.30.0 API)
+mcp = FastMCP(
     name="farm-ez-advisory",
-    version="1.0.0",
-    description="Farm EZ Agricultural Advisory MCP Server",
     instructions=(
         "This server provides tools for agricultural fertilizer advisory. "
         "Use the tools to get weather data, compute nutrient deficiencies, "
@@ -29,24 +26,23 @@ server = MCPServer(
 )
 
 
-# Add all tools using add_tool - handlers now accept **kwargs directly
+# Add all tools using @mcp.tool() decorator
 for tool_def in MCP_TOOLS:
     tool_name = tool_def.name
     handler = TOOL_HANDLERS.get(tool_name)
 
     if handler:
-        server.add_tool(
+        # Create a wrapper that matches the tool's input schema
+        mcp.add_tool(
             handler,
-            name=tool_def.name,
-            title=tool_def.title if hasattr(tool_def, 'title') else tool_def.name,
+            name=tool_name,
             description=tool_def.description,
         )
 
 
 def main():
     """Run the MCP server over stdio."""
-    # MCP 2.3.0 uses run() with transport parameter
-    server.run(transport="stdio")
+    mcp.run(transport="stdio")
 
 
 if __name__ == "__main__":

@@ -1,3 +1,6 @@
+# Production dependencies for Cloudflare Workers deployment
+# Python 3.11 compatible, no C extensions, minimal size
+
 aiohappyeyeballs==2.6.1
 aiohttp==3.13.2
 aiosignal==1.4.0
@@ -54,8 +57,7 @@ kiwisolver==1.5.0
 langchain==1.0.7
 langchain-classic==1.0.0
 langchain-community==0.4.1
-langchain-core==1.1.0
-langchain-ollama==1.0.0
+langchain-core>=1.8.5,<2.0.0
 langchain-openai==1.1.0
 langchain-text-splitters==1.0.0
 langgraph==1.0.3
@@ -68,7 +70,6 @@ Mako==1.3.10
 markdown-it-py==4.0.0
 MarkupSafe==2.1.5
 marshmallow==3.26.1
-matplotlib==3.10.8
 mdurl==0.1.2
 mpmath==1.3.0
 multidict==6.7.0
@@ -79,9 +80,7 @@ nest-asyncio==1.6.0
 networkx==3.5
 niquests==3.17.0
 numpy==2.3.3
-# ollama==0.6.1  # Replaced by Gemini API
-langchain-google-genai>=2.0.0
-google-generativeai>=0.8.0
+langchain-google-genai==4.5.4
 mcp>=1.0.0
 openai==2.8.1
 openmeteo_requests==1.7.5
@@ -89,28 +88,21 @@ openmeteo_sdk==1.25.0
 orjson==3.11.4
 ormsgpack==1.12.0
 packaging==25.0
-pandas==2.3.3
 pillow==11.3.0
 platformdirs==4.9.2
-# pocketsphinx removed for cloud/serverless compatibility
 propcache==0.4.1
 pyarrow==23.0.1
-PyAudio==0.2.14
 pycparser==2.23
 pydantic==2.12.4
 pydantic-settings==2.12.0
 pydantic_core==2.41.5
-pydub==0.25.1
 Pygments==2.19.2
 pyparsing==3.3.2
-pyserial
 python-dateutil==2.9.0.post0
 python-dotenv==1.2.1
-pyttsx3==2.99
 pytz==2025.2
 PyYAML==6.0.3
 qh3==1.5.6
-ragas==0.4.3
 referencing==0.37.0
 regex==2025.11.3
 requests==2.32.5
@@ -119,23 +111,16 @@ requests-toolbelt==1.0.0
 retry-requests==2.0.0
 rich==14.3.3
 rpds-py==0.30.0
-scikit-network==0.33.5
-scipy==1.17.1
 shellingham==1.5.4
 six==1.17.0
 sniffio==1.3.1
-sounddevice==0.5.3
-SpeechRecognition==3.14.3
 SQLAlchemy==1.4.54
 starlette==0.52.1
 sympy==1.14.0
 tenacity==9.1.2
 tiktoken==0.12.0
 tokenizers==0.22.2
-torch==2.11.0
-torchvision==0.26.0
 tqdm==4.67.1
-
 typer==0.24.1
 typing-inspect==0.9.0
 typing-inspection==0.4.2

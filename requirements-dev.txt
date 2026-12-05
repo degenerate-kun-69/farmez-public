@@ -1,0 +1,32 @@
+# Local development dependencies - NOT for Cloudflare Workers deployment
+# Audio/voice libraries (require system portaudio, not available on Workers)
+PyAudio==0.2.14
+pyttsx3==2.99
+sounddevice==0.5.3
+SpeechRecognition==3.14.3
+pydub==0.25.1
+
+# ML/Deep learning (too large for Workers)
+torch==2.11.0
+torchvision==0.26.0
+
+# Evaluation/testing
+ragas==0.4.3
+
+# Data science (heavy, use lighter alternatives on Workers)
+scipy==1.17.1
+matplotlib==3.10.8
+scikit-network==0.33.5
+pandas==2.3.3
+
+# Serial/hardware (local only)
+pyserial
+
+# Legacy LLM (replaced by Gemini)
+ollama==0.6.1
+langchain-ollama==1.0.0
+
+# Development tools
+pytest
+pytest-asyncio
+pytest-cov
