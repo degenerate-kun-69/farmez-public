@@ -12,14 +12,14 @@
   "kv_namespaces": [
     {
       "binding": "SESSIONS",
-      "id": "sessions_ns_id"
+      "id": "9b62369fd9494ea282f92106ed2773f9"
     }
   ],
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "farm-ez-chat",
-      "database_id": "d1_db_id"
+      "database_id": "1d898b54-bcc3-4e44-aa35-4ecaab8d110d"
     }
   ]
 }

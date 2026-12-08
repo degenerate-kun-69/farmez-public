@@ -2,9 +2,10 @@
 
 import React, { useState, useRef } from 'react'
 import './App.css'
+import { PermissionGate } from './components/PermissionGate'
 
 // ===== Types =====
-type SensorInput = {
+export type SensorInput = {
   crop: string
   stage: string
   soil_type: string
@@ -15,7 +16,6 @@ type SensorInput = {
   city?: string
   rainfall_24h?: number
   temp?: number
-  humidity?: number
   wind_speed?: number
 }
 
@@ -62,6 +62,8 @@ export default function App() {
   const [currentAdvisory, setCurrentAdvisory] = useState<AdvisoryOutput | null>(null)
   const [showAdvisory, setShowAdvisory] = useState(false)
   const [sensorData, setSensorData] = useState<SensorInput>(DEFAULT_SENSOR)
+  const [permissionsReady, setPermissionsReady] = useState(false)
+  const [permissionData, setPermissionData] = useState<Partial<SensorInput>>({})
   const endpointRef = useRef<'/api/chat' | '/api/advisory' | null>(null)
 
   // Append message to state
@@ -106,7 +108,7 @@ export default function App() {
           user_id: 'user-123',
           stream: true
         })
-      })
+      }
 
       if (!response.ok) {
         const errData = await response.json()
@@ -197,7 +199,7 @@ export default function App() {
     } finally {
       setIsLoading(false)
     }
-}
+  }
 
 // Generate advisory from sensor data
   const generateAdvisory = async () => {
@@ -248,6 +250,9 @@ export default function App() {
   const handleSensorSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
+    // Merge permission data (from GPS/Arduino) with form data
+    const mergedData = { ...sensorData, ...permissionData }
+
     setIsLoading(true)
 
     try {
@@ -257,18 +262,18 @@ export default function App() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          crop: sensorData.crop,
-          stage: sensorData.stage,
-          soil_type: sensorData.soil_type,
-          N: sensorData.N,
-          P: sensorData.P,
-          K: sensorData.K,
-          pH: sensorData.pH,
-          city: sensorData.city,
-          rainfall_24h: sensorData.rainfall_24h,
-          temp: sensorData.temp,
-          humidity: sensorData.humidity,
-          wind_speed: sensorData.wind_speed
+          crop: mergedData.crop,
+          stage: mergedData.stage,
+          soil_type: mergedData.soil_type,
+          N: mergedData.N,
+          P: mergedData.P,
+          K: mergedData.K,
+          pH: mergedData.pH,
+          city: mergedData.city,
+          rainfall_24h: mergedData.rainfall_24h,
+          temp: mergedData.temp,
+          humidity: mergedData.humidity,
+          wind_speed: mergedData.wind_speed
         })
       })
 
@@ -297,6 +302,12 @@ export default function App() {
     } finally {
       setIsLoading(false)
     }
+  }
+
+  // Handle permission data from PermissionGate
+  const handlePermissionDataReady = (data: Partial<SensorInput>) => {
+    setPermissionData(prev => ({ ...prev, ...data }))
+    setPermissionsReady(true)
   }
 
   // Format kg/ha display
@@ -383,10 +394,19 @@ export default function App() {
           </form>
         </div>
 
+        {/* Permission Gate - requests location & serial access before showing sensor form */}
+        {!permissionsReady && (
+          <PermissionGate
+            onSensorDataReady={handlePermissionDataReady}
+            initialSensorData={sensorData}
+          />
+        )}
+
         {/* Sensor Input Form */}
-        <div className="sensor-form" style={{ marginBottom: '20px' }}>
-          <h3>🌱 Crop Nutrient Advisory</h3>
-          <form onSubmit={handleSensorSubmit} className="sensor-form">
+        {permissionsReady && (
+          <div className="sensor-form" style={{ marginBottom: '20px' }}>
+            <h3>🌱 Crop Nutrient Advisory</h3>
+            <form onSubmit={handleSensorSubmit} className="sensor-form">
             <div className="form-row">
               <label>Crop Type</label>
               <select
@@ -458,7 +478,7 @@ export default function App() {
                 <input
                   type="number"
                   value={sensorData.K ?? ''}
-                  onChange={e => setSensorData(prev => ({...prev, K: Number(e.target.value) || 0}))}
+                  onChange={e => setSensorData(prev => ({...prev, K: Number(e.target.value) || 0))}
                   placeholder="K"
                   min="0"
                   step="1"
@@ -494,7 +514,7 @@ export default function App() {
               <input
                 type="number"
                 value={sensorData.rainfall_24h ?? ''}
-                onChange={e => setSensorData(prev => ({...prev, rainfall_24h: Number(e.target.value) || 0}))}
+                onChange={e => setSensorData(prev => ({...prev, rainfall_24h: Number(e.target.value) || 0))}
                 placeholder="e.g., 10.5"
                 min="0"
                 step="0.1"
@@ -507,7 +527,7 @@ export default function App() {
               <input
                 type="number"
                 value={sensorData.temp ?? ''}
-                onChange={e => setSensorData(prev => ({...prev, temp: Number(e.target.value) || 25}))}
+                onChange={e => setSensorData(prev => ({...prev, temp: Number(e.target.value) || 25))}
                 placeholder="e.g., 28"
                 min="-10"
                 step="0.5"
@@ -520,7 +540,7 @@ export default function App() {
               <input
                 type="number"
                 value={sensorData.humidity ?? ''}
-                onChange={e => setSensorData(prev => ({...prev, humidity: Number(e.target.value) || 60}))}
+                onChange={e => setSensorData(prev => ({...prev, humidity: Number(e.target.value) || 60))}
                 placeholder="e.g., 65"
                 min="0"
                 max="100"
@@ -534,7 +554,7 @@ export default function App() {
               <input
                 type="number"
                 value={sensorData.wind_speed ?? ''}
-                onChange={e => setSensorData(prev => ({...prev, wind_speed: Number(e.target.value) || 5}))}
+                onChange={e => setSensorData(prev => ({...prev, wind_speed: Number(e.target.value) || 5))}
                 placeholder="e.g., 8"
                 min="0"
                 step="0.5"
@@ -547,6 +567,7 @@ export default function App() {
             </button>
           </form>
         </div>
+        )}
 
         {/* Advisory Display */}
         {currentAdvisory && showAdvisory && (
