@@ -1060,7 +1060,11 @@ def transcribe_audio():
         language = request.form.get('language', 'en-IN')  # Default to English (India)
         
         # Validate language code
-        valid_languages = ['en-IN', 'hi-IN', 'en-US', 'en-GB']
+        valid_languages = [
+            'en-IN', 'hi-IN', 'pa-IN', 'mr-IN', 'ta-IN',
+            'te-IN', 'bn-IN', 'gu-IN', 'kn-IN', 'ml-IN',
+            'en-US', 'en-GB',
+        ]
         if language not in valid_languages:
             language = 'en-IN'
         

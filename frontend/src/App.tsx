@@ -51,6 +51,38 @@ const QUICK_PROMPTS = [
 ];
 
 const TTS_STORAGE_KEY = 'farmez_tts_enabled';
+const SPEECH_LANG_STORAGE_KEY = 'farmez_speech_lang';
+
+const SPEECH_LANGUAGES = [
+  { code: 'en-IN', label: 'EN (IN)' },
+  { code: 'hi-IN', label: 'हिन्दी (HI)' },
+  { code: 'pa-IN', label: 'ਪੰਜਾਬੀ (PA)' },
+  { code: 'mr-IN', label: 'मराठी (MR)' },
+  { code: 'ta-IN', label: 'தமிழ் (TA)' },
+  { code: 'te-IN', label: 'తెలుగు (TE)' },
+  { code: 'bn-IN', label: 'বাংলা (BN)' },
+  { code: 'gu-IN', label: 'ગુજરાતી (GU)' },
+  { code: 'kn-IN', label: 'ಕನ್ನಡ (KN)' },
+  { code: 'ml-IN', label: 'മലയാളം (ML)' },
+];
+
+function splitTtsText(text: string, maxLen = 220): string[] {
+  const words = text.split(' ');
+  const chunks: string[] = [];
+  let current = '';
+  for (const word of words) {
+    if (!word) continue;
+    const next = current ? `${current} ${word}` : word;
+    if (next.length > maxLen && current) {
+      chunks.push(current);
+      current = word;
+    } else {
+      current = next;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
 
 function normalizeTtsText(text: string): string {
   return String(text)
@@ -82,7 +114,11 @@ export default function App() {
     const saved = localStorage.getItem(TTS_STORAGE_KEY);
     return saved === null ? true : saved === 'true';
   });
+  const [speechLang, setSpeechLang] = useState<string>(() => {
+    return localStorage.getItem(SPEECH_LANG_STORAGE_KEY) || 'en-IN';
+  });
   const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
 
   const chatViewportRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -121,16 +157,33 @@ export default function App() {
   }, [currentMessages.length, isStreaming, scrollToBottom]);
 
   const speakText = useCallback(
-    (text: string) => {
-      if (!ttsEnabled || typeof window === 'undefined' || !window.speechSynthesis || !text) return;
+    (text: string, forceSpeak = false, langOverride?: string) => {
+      if ((!ttsEnabled && !forceSpeak) || typeof window === 'undefined' || !window.speechSynthesis || !text) {
+        return;
+      }
       const clean = normalizeTtsText(text);
       if (!clean) return;
+
+      const targetLang = langOverride || speechLang || 'en-IN';
+      const langPrefix = targetLang.split('-')[0].toLowerCase();
+      const voices = window.speechSynthesis.getVoices();
+      const matchedVoice =
+        voices.find((v) => v.lang.toLowerCase() === targetLang.toLowerCase()) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix)) ||
+        null;
+
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(clean.slice(0, 600));
-      utterance.lang = 'en-IN';
-      window.speechSynthesis.speak(utterance);
+      const chunks = splitTtsText(clean, 220);
+      for (const chunk of chunks) {
+        const utterance = new SpeechSynthesisUtterance(chunk);
+        utterance.lang = targetLang;
+        if (matchedVoice) utterance.voice = matchedVoice;
+        utterance.rate = 1.0;
+        utterance.pitch = 1.0;
+        window.speechSynthesis.speak(utterance);
+      }
     },
-    [ttsEnabled]
+    [ttsEnabled, speechLang]
   );
 
   const createNewChat = useCallback(() => {
@@ -288,7 +341,7 @@ export default function App() {
     setActivePopup(null);
   };
 
-  const sendMessage = async (overrideText?: string) => {
+  const sendMessage = async (overrideText?: string, viaStt = false) => {
     const text = (overrideText ?? promptInput).trim();
     if (!text || isStreaming) return;
 
@@ -377,7 +430,7 @@ export default function App() {
         const data = await res.json();
         const reply = data.response || data.reply || data.advisory || 'No response received.';
         updateAiContent(reply);
-        speakText(reply);
+        speakText(reply, viaStt, speechLang);
         return;
       }
 
@@ -421,7 +474,7 @@ export default function App() {
 
       const finalText = fullText.trim() || 'No response received.';
       updateAiContent(finalText);
-      speakText(finalText);
+      speakText(finalText, viaStt, speechLang);
     } catch {
       updateAiContent('⚠️ Cannot connect to chat backend right now.');
     } finally {
@@ -445,15 +498,26 @@ export default function App() {
       mediaRecorderRef.current?.stop();
       return;
     }
+    if (isTranscribing) return;
 
     if (!navigator.mediaDevices?.getUserMedia) {
       alert('Microphone not available in this browser/context.');
       return;
     }
 
+    // Unlock speechSynthesis during user gesture so STT reply dictation is never blocked
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find(
+        (m) => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(m)
+      );
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
       audioChunksRef.current = [];
       setIsRecording(true);
@@ -465,18 +529,27 @@ export default function App() {
       recorder.onstop = async () => {
         setIsRecording(false);
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+        const mimeType = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(audioChunksRef.current, { type: mimeType });
+        if (blob.size === 0) return;
+
+        setIsTranscribing(true);
         try {
+          const ext = mimeType.includes('ogg') ? 'ogg' : mimeType.includes('mp4') ? 'm4a' : 'webm';
           const fd = new FormData();
-          fd.append('audio', blob, 'rec.webm');
-          fd.append('language', 'en-IN');
+          fd.append('audio', blob, `rec.${ext}`);
+          fd.append('language', speechLang);
           const res = await fetch('/api/transcribe', { method: 'POST', body: fd });
           const data = await res.json();
           if (data.success && data.text) {
-            void sendMessage(data.text);
+            void sendMessage(data.text, true);
+          } else {
+            alert(data.error || 'Could not transcribe audio. Please speak clearly and try again.');
           }
         } catch {
-          // Ignore transcription error when offline
+          alert('Audio transcription request failed. Please try again.');
+        } finally {
+          setIsTranscribing(false);
         }
       };
 
@@ -756,6 +829,24 @@ export default function App() {
                 />
 
                 <div className="input-actions">
+                  <select
+                    className="lang-select"
+                    value={speechLang}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setSpeechLang(next);
+                      localStorage.setItem(SPEECH_LANG_STORAGE_KEY, next);
+                    }}
+                    title="Voice input & dictation language"
+                    aria-label="Voice language"
+                  >
+                    {SPEECH_LANGUAGES.map((l) => (
+                      <option key={l.code} value={l.code}>
+                        {l.label}
+                      </option>
+                    ))}
+                  </select>
+
                   <button
                     type="button"
                     className={`icon-btn tts-btn ${ttsEnabled ? 'active' : ''}`}
@@ -771,7 +862,8 @@ export default function App() {
                     id="audio-btn"
                     className={`icon-btn ${isRecording ? 'recording' : ''}`}
                     onClick={() => void startRecording()}
-                    title="Voice input"
+                    disabled={isTranscribing}
+                    title={isTranscribing ? 'Transcribing…' : 'Voice input'}
                   >
                     <svg
                       xmlns="http://www.w3.org/2000/svg"

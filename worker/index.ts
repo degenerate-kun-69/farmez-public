@@ -280,6 +280,131 @@ async function handleHistory(request: Request, env: WorkerEnv, sessionId?: strin
   });
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+const LANGUAGE_LABELS: Record<string, string> = {
+  'en-IN': 'English (India)',
+  'hi-IN': 'Hindi',
+  'pa-IN': 'Punjabi',
+  'mr-IN': 'Marathi',
+  'ta-IN': 'Tamil',
+  'te-IN': 'Telugu',
+  'bn-IN': 'Bengali',
+  'gu-IN': 'Gujarati',
+  'kn-IN': 'Kannada',
+  'ml-IN': 'Malayalam',
+};
+
+async function handleTranscribe(request: Request, env: WorkerEnv): Promise<Response> {
+  const dbOrRes = getSupabaseOrError(env);
+  if (dbOrRes instanceof Response) return dbOrRes;
+
+  const user = await getAuthenticatedUser(request, env, dbOrRes);
+  if (!user) {
+    return jsonResponse({ success: false, error: 'Authentication required' }, 401);
+  }
+
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return jsonResponse(
+      { success: false, error: 'GEMINI_API_KEY is not configured for transcription.' },
+      503
+    );
+  }
+
+  const formData = await request.formData().catch(() => null);
+  if (!formData) {
+    return jsonResponse({ success: false, error: 'Invalid multipart form data.' }, 400);
+  }
+
+  const audioEntry = formData.get('audio');
+  if (!audioEntry || typeof audioEntry === 'string') {
+    return jsonResponse({ success: false, error: 'No audio file provided.' }, 400);
+  }
+
+  const audioFile = audioEntry as File;
+  const language = String(formData.get('language') || 'en-IN').trim() || 'en-IN';
+  const langLabel = LANGUAGE_LABELS[language] || language;
+
+  const buffer = await audioFile.arrayBuffer();
+  if (buffer.byteLength === 0) {
+    return jsonResponse({ success: false, error: 'Recorded audio was empty.' }, 400);
+  }
+
+  const rawType = (audioFile.type || 'audio/webm').split(';')[0].trim();
+  const mimeType = rawType.startsWith('audio/') ? rawType : 'audio/webm';
+  const audioBase64 = bytesToBase64(new Uint8Array(buffer));
+
+  const model = env.GEMINI_MODEL?.trim() || 'gemini-3.6-flash';
+  const geminiRes = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      model
+    )}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Transcribe the spoken audio accurately. Expected language: ${langLabel} (${language}). Return ONLY the transcribed text without quotes, timestamps, or extra commentary. If no speech is audible, return an empty string.`,
+              },
+              {
+                inline_data: {
+                  mime_type: mimeType,
+                  data: audioBase64,
+                },
+              },
+            ],
+          },
+        ],
+        generationConfig: { temperature: 0.0, maxOutputTokens: 512 },
+      }),
+    }
+  );
+
+  if (!geminiRes.ok) {
+    const errText = await geminiRes.text();
+    return jsonResponse(
+      { success: false, error: `STT error (${geminiRes.status}): ${errText.slice(0, 180)}` },
+      502
+    );
+  }
+
+  const data = (await geminiRes.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const text =
+    data.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text || '')
+      .join('')
+      .trim() || '';
+
+  if (!text) {
+    return jsonResponse(
+      { success: false, error: 'Could not understand audio. Please speak clearly and try again.' },
+      400
+    );
+  }
+
+  return jsonResponse({
+    success: true,
+    text,
+    language,
+    method: 'gemini',
+  });
+}
+
 async function handleChatStream(
   request: Request,
   env: WorkerEnv,
@@ -461,6 +586,10 @@ export default {
 
       if (pathname === '/api/chat/stream' && request.method === 'POST') {
         return await handleChatStream(request, env, ctx);
+      }
+
+      if (pathname === '/api/transcribe' && request.method === 'POST') {
+        return await handleTranscribe(request, env);
       }
 
       if (pathname === '/api/sensor/manual-input' && request.method === 'POST') {

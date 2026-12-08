@@ -61,3 +61,11 @@ alter table public.users enable row level security;
 alter table public.user_events enable row level security;
 alter table public.chat_sessions enable row level security;
 alter table public.chat_messages enable row level security;
+
+-- Ensure service_role has full access to tables and identity sequences
+grant usage on schema public to service_role;
+grant all privileges on table public.users, public.user_events, public.chat_sessions, public.chat_messages to service_role;
+grant usage, select on all sequences in schema public to service_role;
+
+-- Reload PostgREST schema cache immediately
+notify pgrst, 'reload schema';
