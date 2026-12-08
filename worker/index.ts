@@ -9,7 +9,13 @@ import {
   verifySessionToken,
 } from './auth';
 import { prepareCompressedContext } from './compression';
-import { DbChatMessage, isSupabaseConfigured, SupabaseClient, WorkerEnv } from './supabase';
+import {
+  DbChatMessage,
+  getSupabaseServiceKey,
+  isSupabaseConfigured,
+  SupabaseClient,
+  WorkerEnv,
+} from './supabase';
 
 function jsonResponse(
   body: Record<string, unknown>,
@@ -25,17 +31,23 @@ function getSecretKey(env: WorkerEnv): string {
 }
 
 function getSupabaseOrError(env: WorkerEnv): SupabaseClient | Response {
-  if (!isSupabaseConfigured(env)) {
+  const url = env.SUPABASE_URL?.trim();
+  const key = getSupabaseServiceKey(env);
+  const missing: string[] = [];
+  if (!url) missing.push('SUPABASE_URL');
+  if (!key) missing.push('SUPABASE_SERVICE_ROLE_KEY');
+
+  if (missing.length > 0) {
     return jsonResponse(
       {
         success: false,
-        error:
-          'Cloud database not configured yet. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Worker secrets.',
+        error: `Cloud database not configured yet. Missing Worker binding(s): ${missing.join(', ')}.`,
+        missing,
       },
       503
     );
   }
-  return new SupabaseClient(env.SUPABASE_URL!.trim(), env.SUPABASE_SERVICE_ROLE_KEY!.trim());
+  return new SupabaseClient(url!, key);
 }
 
 async function getAuthenticatedUser(request: Request, env: WorkerEnv, db: SupabaseClient) {
@@ -413,7 +425,10 @@ export default {
           status: 'healthy',
           runtime: 'cloudflare-worker',
           supabase_configured: isSupabaseConfigured(env),
+          has_supabase_url: Boolean(env.SUPABASE_URL?.trim()),
+          has_service_role_key: Boolean(getSupabaseServiceKey(env)),
           gemini_configured: Boolean(env.GEMINI_API_KEY?.trim()),
+          has_secret_key: Boolean(env.SECRET_KEY?.trim()),
         });
       }
 

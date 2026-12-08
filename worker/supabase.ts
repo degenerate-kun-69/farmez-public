@@ -4,6 +4,7 @@ export interface WorkerEnv {
   DB?: D1Database;
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  SUPABASE_SECRET_KEY?: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
   SECRET_KEY?: string;
@@ -50,8 +51,12 @@ export interface DbChatMessage {
   created_at: string;
 }
 
+export function getSupabaseServiceKey(env: WorkerEnv): string {
+  return (env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || '').trim();
+}
+
 export function isSupabaseConfigured(env: WorkerEnv): boolean {
-  return Boolean(env.SUPABASE_URL?.trim() && env.SUPABASE_SERVICE_ROLE_KEY?.trim());
+  return Boolean(env.SUPABASE_URL?.trim() && getSupabaseServiceKey(env));
 }
 
 export class SupabaseClient {
