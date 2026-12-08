@@ -608,7 +608,7 @@ export default function App() {
 
             <div className="model-badge">
               <div className="model-dot" />
-              <span>FarmEZ AI</span>
+              <span>gemini-3.6-flash</span>
             </div>
 
             <div className="sensor-strip">
