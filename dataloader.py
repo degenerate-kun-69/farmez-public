@@ -10,7 +10,6 @@ This module handles all data loading operations including:
 
 import csv
 import pandas as pd
-import numpy as np
 import time
 import random
 from datetime import datetime, timedelta

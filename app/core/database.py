@@ -5,7 +5,6 @@ Provides database connection, session management, and ORM models.
 """
 from contextlib import contextmanager
 from typing import Generator, Optional
-import os
 import logging
 
 from sqlalchemy import create_engine, Column, Integer, String, DateTime, Boolean, Text, ForeignKey, func

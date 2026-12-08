@@ -3,10 +3,9 @@ Error Handler Node - Handles pipeline errors gracefully
 =======================================================
 Provides user-friendly error messages and recovery options.
 """
-from typing import Dict, Any
 import logging
 
-from app.agents.state import AdvisoryState, set_error_state
+from app.agents.state import AdvisoryState
 
 logger = logging.getLogger(__name__)
 

@@ -3,7 +3,6 @@ Timing Agent Node - Provides application timing advice
 ======================================================
 Wraps fertilizer_model.engines.timing_agent.timing_advice
 """
-from typing import Dict, Any, List
 import logging
 
 from app.agents.state import AdvisoryState, advance_node, set_error_state

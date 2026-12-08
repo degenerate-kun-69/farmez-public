@@ -5,13 +5,12 @@ Provides token creation, verification, password hashing, and user dependencies.
 """
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any
-import os
 import logging
 
 from jose import jwt, JWTError
 from passlib.context import CryptContext
 from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from fastapi.security import OAuth2PasswordBearer
 
 from app.config import get_config
 

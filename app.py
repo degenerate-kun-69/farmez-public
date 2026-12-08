@@ -22,15 +22,14 @@ import sqlite3
 import importlib.util
 import csv
 from dotenv import load_dotenv
-load_dotenv('config.env') 
+load_dotenv('config.env')
+load_dotenv('.env')
 from flask import Flask, request, jsonify, render_template, send_from_directory, Response, stream_with_context
 from flask_cors import CORS
 from typing import Dict, Any
 import logging
 from datetime import datetime
-import io
 import tempfile
-import requests
 import time
 # Audio processing
 import speech_recognition as sr
@@ -41,8 +40,6 @@ from dataloader import (
     FertilizerDataset,
     Sensor,
     load_npk_composition,
-    get_weather_info_from_sensor,
-    get_fertilizer_recommendation_from_data
 )
 
 # Import agent creation from main.py
@@ -60,7 +57,16 @@ _fm_spec.loader.exec_module(_fm_module)
 fertilizer_orchestrate = _fm_module.orchestrate
 
 # Import LangChain components
-from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
+from context_compression import compress_history_messages
+from supabase_store import (
+    ensure_chat_session_supabase,
+    is_supabase_configured,
+    load_session_messages_supabase,
+    load_user_histories_supabase,
+    save_chat_message_supabase,
+    update_session_compression_supabase,
+)
 
 # ============================================================================
 # CONFIGURATION
@@ -108,9 +114,20 @@ def _history_cache_key(username: str, session_id: str) -> str:
 
 
 def init_chat_history_db() -> None:
-    """Create local SQLite DB for chat history persistence."""
+    """Create local SQLite DB for chat history & context compression persistence."""
     os.makedirs(os.path.dirname(CHAT_DB_PATH), exist_ok=True)
     with sqlite3.connect(CHAT_DB_PATH) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_sessions (
+                session_id TEXT PRIMARY KEY,
+                username TEXT NOT NULL,
+                compressed_summary TEXT,
+                compressed_through_id INTEGER DEFAULT 0,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS chat_messages (
@@ -132,35 +149,77 @@ def init_chat_history_db() -> None:
         conn.commit()
 
 
-def save_chat_message(username: str, session_id: str, sender: str, content: str) -> None:
-    """Persist one chat message for a user/session."""
+def save_chat_message(
+    username: str,
+    session_id: str,
+    sender: str,
+    content: str,
+    user_uuid: str = "",
+) -> None:
+    """Persist one chat message for a user/session (Supabase if configured, else SQLite)."""
     if not username or not session_id or not content:
         return
 
+    if is_supabase_configured():
+        try:
+            save_chat_message_supabase(
+                session_id=session_id,
+                user_uuid=user_uuid or username,
+                username=username,
+                sender=sender,
+                content=content,
+            )
+            return
+        except Exception as exc:
+            logger.error(f"Supabase save_chat_message failed, falling back to SQLite: {exc}")
+
     with sqlite3.connect(CHAT_DB_PATH) as conn:
+        now = datetime.now().isoformat()
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO chat_sessions (session_id, username, compressed_through_id, updated_at)
+            VALUES (?, ?, 0, ?)
+            """,
+            (session_id, username, now),
+        )
         conn.execute(
             """
             INSERT INTO chat_messages (username, session_id, sender, content, created_at)
             VALUES (?, ?, ?, ?, ?)
             """,
-            (username, session_id, sender, content, datetime.now().isoformat()),
+            (username, session_id, sender, content, now),
+        )
+        conn.execute(
+            "UPDATE chat_sessions SET updated_at = ? WHERE session_id = ?",
+            (now, session_id),
         )
         conn.commit()
 
 
-def load_session_history(username: str, session_id: str) -> list:
-    """Load a single session history from SQLite for one username."""
+def _load_raw_session_messages(username: str, session_id: str) -> list:
+    if is_supabase_configured():
+        try:
+            return load_session_messages_supabase(username, session_id)
+        except Exception as exc:
+            logger.error(f"Supabase load_session_messages failed, falling back to SQLite: {exc}")
+
     with sqlite3.connect(CHAT_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             """
-            SELECT sender, content, created_at
+            SELECT id, sender, content, created_at
             FROM chat_messages
             WHERE username = ? AND session_id = ?
             ORDER BY id ASC
             """,
             (username, session_id),
         ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def load_session_history(username: str, session_id: str) -> list:
+    """Load a single session history for one username."""
+    rows = _load_raw_session_messages(username, session_id)
 
     history = []
     pending_user = None
@@ -193,6 +252,12 @@ def load_session_history(username: str, session_id: str) -> list:
 
 def load_user_histories(username: str) -> Dict[str, list]:
     """Load all sessions for a user as {session_id: [{sender, content, timestamp}, ...]}."""
+    if is_supabase_configured():
+        try:
+            return load_user_histories_supabase(username)
+        except Exception as exc:
+            logger.error(f"Supabase load_user_histories failed, falling back to SQLite: {exc}")
+
     with sqlite3.connect(CHAT_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
@@ -216,6 +281,98 @@ def load_user_histories(username: str) -> Dict[str, list]:
             }
         )
     return sessions
+
+
+def _summarize_with_local_agent(prior_summary: str | None, older_messages: list) -> str | None:
+    """Use the active LangChain agent/LLM when available to compress older turns."""
+    if agent is None:
+        return None
+    transcript = "\n\n".join(
+        f"{'Farmer' if m.get('sender') == 'user' else 'Advisor'}: {m.get('content', '')}"
+        for m in older_messages
+    )
+    prompt = (
+        "Summarize the following agricultural conversation concisely (max 250 words), "
+        "preserving crop, soil type, growth stage, location, sensor/NPK/pH/weather values, "
+        "fertilizer quantities, timing advice, and farmer preferences.\n"
+        + (f"\nExisting summary:\n{prior_summary}\n" if prior_summary else "")
+        + f"\nOlder messages:\n{transcript}"
+    )
+    res = agent.invoke({"messages": [HumanMessage(content=prompt)]})
+    if isinstance(res, dict) and res.get("messages"):
+        return _extract_text_from_content(getattr(res["messages"][-1], "content", ""))
+    return None
+
+
+def _build_compressed_llm_messages(
+    username: str,
+    user_id: str,
+    session_id: str,
+    user_message: str,
+) -> list:
+    """Build LangChain messages using auto-context compression + recent turns."""
+    raw_messages = _load_raw_session_messages(username, session_id)
+    prior_summary = None
+    compressed_through_id = 0
+
+    if is_supabase_configured():
+        try:
+            meta = ensure_chat_session_supabase(session_id, user_id or username, username, user_message)
+            prior_summary = meta.get("compressed_summary")
+            compressed_through_id = int(meta.get("compressed_through_id") or 0)
+        except Exception as exc:
+            logger.warning(f"Failed to load Supabase session metadata: {exc}")
+    else:
+        with sqlite3.connect(CHAT_DB_PATH) as conn:
+            conn.row_factory = sqlite3.Row
+            row = conn.execute(
+                "SELECT compressed_summary, compressed_through_id FROM chat_sessions WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            if row:
+                prior_summary = row["compressed_summary"]
+                compressed_through_id = int(row["compressed_through_id"] or 0)
+
+    summary, recent, new_through_id = compress_history_messages(
+        all_messages=raw_messages,
+        prior_summary=prior_summary,
+        compressed_through_id=compressed_through_id,
+        summarizer=_summarize_with_local_agent,
+    )
+
+    if new_through_id is not None and summary:
+        if is_supabase_configured():
+            try:
+                update_session_compression_supabase(session_id, summary, new_through_id)
+            except Exception as exc:
+                logger.warning(f"Failed to save Supabase context summary: {exc}")
+        else:
+            with sqlite3.connect(CHAT_DB_PATH) as conn:
+                conn.execute(
+                    """
+                    INSERT INTO chat_sessions (session_id, username, compressed_summary, compressed_through_id, updated_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(session_id) DO UPDATE SET
+                        compressed_summary = excluded.compressed_summary,
+                        compressed_through_id = excluded.compressed_through_id,
+                        updated_at = excluded.updated_at
+                    """,
+                    (session_id, username, summary, new_through_id, datetime.now().isoformat()),
+                )
+                conn.commit()
+
+    llm_messages = []
+    if summary:
+        llm_messages.append(
+            SystemMessage(content=f"Compressed earlier conversation context:\n{summary}")
+        )
+    for m in recent:
+        if m.get("sender") == "user":
+            llm_messages.append(HumanMessage(content=m.get("content", "")))
+        else:
+            llm_messages.append(AIMessage(content=m.get("content", "")))
+    llm_messages.append(HumanMessage(content=user_message))
+    return llm_messages
 
 
 def get_or_load_runtime_history(username: str, session_id: str) -> list:
@@ -575,13 +732,8 @@ def chat():
         # Invoke agent with full conversation history for proper RAG context
         logger.info(f"Processing message from session {session_id}: {user_message[:50]}...")
 
-        # Build message list: interleave stored history then append current query
-        history_messages = []
-        for exchange in history:
-            history_messages.append(HumanMessage(content=exchange.get('user', '')))
-            if exchange.get('agent'):
-                history_messages.append(AIMessage(content=exchange.get('agent', '')))
-        history_messages.append(HumanMessage(content=user_message))
+        # Build compressed message list + recent turns
+        history_messages = _build_compressed_llm_messages(username, user_id, session_id, user_message)
 
         response = agent.invoke({"messages": history_messages})
 
@@ -599,8 +751,8 @@ def chat():
             'timestamp': datetime.now().isoformat()
         })
 
-        save_chat_message(username, session_id, 'user', user_message)
-        save_chat_message(username, session_id, 'ai', agent_response)
+        save_chat_message(username, session_id, 'user', user_message, user_uuid=str(user_id or ''))
+        save_chat_message(username, session_id, 'ai', agent_response, user_uuid=str(user_id or ''))
         
         # Keep only last 20 exchanges
         cache_key = _history_cache_key(username, session_id)
@@ -651,19 +803,14 @@ def chat_stream():
         user_id = current_user.get('user_uuid') or current_user.get('id')
         sensor.set_user_context(user_id)
 
-        history_messages = []
-        for exchange in history:
-            history_messages.append(HumanMessage(content=exchange.get('user', '')))
-            if exchange.get('agent'):
-                history_messages.append(AIMessage(content=exchange.get('agent', '')))
-        history_messages.append(HumanMessage(content=user_message))
+        history_messages = _build_compressed_llm_messages(username, user_id, session_id, user_message)
 
         def event_stream():
             accumulated_tokens = []
             streamed_anything = False
 
             # Persist user message first.
-            save_chat_message(username, session_id, 'user', user_message)
+            save_chat_message(username, session_id, 'user', user_message, user_uuid=str(user_id or ''))
 
             try:
                 for chunk in agent.stream({"messages": history_messages}, stream_mode="messages"):
@@ -718,7 +865,7 @@ def chat_stream():
                 else:
                     conversation_history[cache_key] = history
 
-                save_chat_message(username, session_id, 'ai', full_response)
+                save_chat_message(username, session_id, 'ai', full_response, user_uuid=str(user_id or ''))
                 yield f"data: {json.dumps({'type': 'done', 'session_id': session_id})}\n\n"
 
             except Exception as stream_exc:

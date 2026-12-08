@@ -3,7 +3,6 @@ Selection Agent Node - Selects and ranks fertilizers
 ====================================================
 Wraps fertilizer_model.engines.selection_agent.select_top_fertilizers
 """
-from typing import Dict, Any, List
 import logging
 
 from app.agents.state import AdvisoryState, advance_node, set_error_state

@@ -46,10 +46,7 @@ except Exception:  # pragma: no cover - dependency may be missing locally
 
 from dataloader import (
     FertilizerDataset,
-    Sensor,
     load_npk_composition,
-    get_weather_info_from_sensor,
-    get_fertilizer_recommendation_from_data,
 )
 
 app = Flask(__name__)
@@ -197,7 +194,7 @@ def _usage_value(usage_obj: Any, key: str) -> int:
 
 def _collect_tool_values() -> Dict[str, str]:
     dataset = FertilizerDataset(DATASET_PATH, UPDATE_INTERVAL)
-    npk_data = load_npk_composition(NPK_DATA_PATH)
+    load_npk_composition(NPK_DATA_PATH)
 
     scenario = STANDARD_SCENARIO
     crop = scenario["crop"]

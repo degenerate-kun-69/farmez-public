@@ -1,6 +1,5 @@
 # engines/selection_agent.py
 from utils.kb_loader import load_fertilizer_kb
-import math
 
 FERT_KB = load_fertilizer_kb()
 

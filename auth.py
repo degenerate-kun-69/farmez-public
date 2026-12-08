@@ -7,6 +7,7 @@ No external database service or DATABASE_URL env var is required.
 """
 
 import hashlib
+import logging
 import os
 import re
 import sqlite3
@@ -14,7 +15,16 @@ from contextlib import contextmanager
 from datetime import datetime
 from functools import wraps
 from flask import session, jsonify
-import logging
+
+from supabase_store import (
+    get_latest_user_event_supabase,
+    get_user_by_id_supabase,
+    hash_password_pbkdf2,
+    is_supabase_configured,
+    login_user_supabase,
+    register_user_supabase,
+    verify_password_compat,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -88,15 +98,15 @@ def init_db():
 
 
 # ============================================================================
-# PASSWORD HASHING  (SHA-256)
+# PASSWORD HASHING  (PBKDF2-SHA256 + legacy SHA-256 verification)
 # ============================================================================
 
 def hash_password(password: str) -> str:
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+    return hash_password_pbkdf2(password)
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    return hash_password(password) == password_hash
+    return verify_password_compat(password, password_hash)
 
 
 # ============================================================================
@@ -135,6 +145,24 @@ def register_user(username: str, email: str, password: str, crop_name: str, plan
     user_key = f"{username.strip().lower()}|{email.strip().lower()}"
     user_uuid = hashlib.sha256(user_key.encode("utf-8")).hexdigest()
 
+    if is_supabase_configured():
+        try:
+            res = register_user_supabase(
+                user_uuid=user_uuid,
+                username=username.strip().lower(),
+                email=email.strip().lower(),
+                password=password,
+                crop_name=crop_name.strip().lower(),
+                plant_date=parsed_date,
+                soil_type=soil_type.strip().lower(),
+            )
+            if res.get("success"):
+                logger.info(f"New user registered in Supabase: '{username.strip().lower()}'")
+            return res
+        except Exception as e:
+            logger.error(f"Supabase register_user failed for '{username}': {e}")
+            return {"success": False, "error": "Cloud registration failed. Please try again."}
+
     try:
         with _db() as conn:
             conn.execute(
@@ -171,6 +199,16 @@ def login_user(username_or_email: str, password: str) -> dict:
     if not username_or_email or not password:
         return {"success": False, "error": "Username and password are required."}
 
+    if is_supabase_configured():
+        try:
+            res = login_user_supabase(username_or_email, password)
+            if res.get("success"):
+                logger.info(f"User logged in via Supabase: '{res['user']['username']}'")
+            return res
+        except Exception as e:
+            logger.error(f"Supabase login_user failed for '{username_or_email}': {e}")
+            return {"success": False, "error": "Cloud login failed. Please try again."}
+
     try:
         with _db() as conn:
             identifier = username_or_email.strip().lower()
@@ -195,13 +233,17 @@ def login_user(username_or_email: str, password: str) -> dict:
             )
             conn.commit()
 
+        event = get_latest_user_event(row["user_uuid"]) or {}
         logger.info(f"User logged in: '{row['username']}'")
         return {
             "success": True,
             "user": {
-                "id":       row["user_uuid"],
-                "username": row["username"],
-                "email":    row["email"],
+                "id":         row["user_uuid"],
+                "username":   row["username"],
+                "email":      row["email"],
+                "crop_name":  event.get("crop_name"),
+                "soil_type":  event.get("soil_type"),
+                "plant_date": event.get("plant_date"),
             }
         }
 
@@ -211,19 +253,41 @@ def login_user(username_or_email: str, password: str) -> dict:
 
 
 def get_user_by_id(user_id: str):
+    if is_supabase_configured():
+        try:
+            return get_user_by_id_supabase(user_id)
+        except Exception as e:
+            logger.error(f"Supabase get_user_by_id error for id {user_id}: {e}")
+            return None
+
     try:
         with _db() as conn:
             row = conn.execute(
                 "SELECT user_uuid, username, email, created_at FROM users WHERE user_uuid = ?",
                 (user_id,),
             ).fetchone()
-        return dict(row) if row else None
+        if not row:
+            return None
+        user = dict(row)
+        event = get_latest_user_event(user_id)
+        if event:
+            user["crop_name"] = event.get("crop_name")
+            user["soil_type"] = event.get("soil_type")
+            user["plant_date"] = event.get("plant_date")
+        return user
     except Exception as e:
         logger.error(f"get_user_by_id error for id {user_id}: {e}")
         return None
 
 
 def get_latest_user_event(user_id: str):
+    if is_supabase_configured():
+        try:
+            return get_latest_user_event_supabase(user_id)
+        except Exception as e:
+            logger.error(f"Supabase get_latest_user_event error for id {user_id}: {e}")
+            return None
+
     try:
         with _db() as conn:
             row = conn.execute(

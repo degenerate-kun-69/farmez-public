@@ -1,0 +1,45 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "farm-ez-frontend",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "persist": true
+    }
+  },
+  "assets": {
+    "directory": "frontend/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Non-secret runtime variables.
+  // NEVER hardcode secrets (GEMINI_API_KEY, SUPABASE_SERVICE_ROLE_KEY, SECRET_KEY) here.
+  // Set secrets in Cloudflare Dashboard or via:
+  //   npx wrangler secret put GEMINI_API_KEY
+  //   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+  //   npx wrangler secret put SECRET_KEY
+  // For local `wrangler dev`, put them in `.dev.vars` (gitignored).
+  "vars": {
+    "ENVIRONMENT": "production",
+    "GEMINI_MODEL": "gemini-3.6-flash",
+    "SUPABASE_URL": "https://vqcgsvogtrdikxwwozbr.supabase.co"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "SESSIONS",
+      "id": "9b62369fd9494ea282f92106ed2773f9"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "farm-ez-chat",
+      "database_id": "1d898b54-bcc3-4e44-aa35-4ecaab8d110d"
+    }
+  ]
+}

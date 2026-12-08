@@ -4,7 +4,6 @@ Quick test script to verify Ollama connection and model availability
 """
 
 import requests
-import json
 
 OLLAMA_BASE_URL = "http://127.0.0.1:11434"
 

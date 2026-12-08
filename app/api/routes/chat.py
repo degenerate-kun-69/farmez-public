@@ -9,7 +9,6 @@ from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any, List, AsyncGenerator
 import json
 import logging
-import uuid
 from datetime import datetime
 
 from app.core.security import get_current_user
@@ -21,7 +20,6 @@ from app.services.chat_history import (
     update_session_title,
     delete_session_history
 )
-from app.config import config
 
 logger = logging.getLogger(__name__)
 router = APIRouter()

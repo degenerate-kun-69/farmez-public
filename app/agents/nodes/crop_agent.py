@@ -3,7 +3,6 @@ Crop Agent Node - Fetches crop nutrient requirements
 ====================================================
 Wraps fertilizer_model.engines.crop_agent.get_crop_requirement
 """
-from typing import Dict, Any
 import logging
 
 from app.agents.state import AdvisoryState, advance_node, set_error_state

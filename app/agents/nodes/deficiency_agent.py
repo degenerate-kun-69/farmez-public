@@ -3,7 +3,6 @@ Deficiency Agent Node - Computes N/P/K deficiency levels
 =========================================================
 Wraps fertilizer_model.engines.deficiency_agent.compute_deficiency
 """
-from typing import Dict, Any
 import logging
 
 from app.agents.state import AdvisoryState, advance_node, set_error_state

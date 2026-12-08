@@ -12,12 +12,8 @@ The agent has access to fertilizer optimization dataset and provides
 recommendations based on weather data and soil conditions.
 """
 
-import os
-import json
-import time
 import warnings
-from datetime import datetime
-from typing import Optional, List, Dict, Any
+from typing import Optional, Dict, Any
 
 # Suppress warnings for cleaner output
 warnings.filterwarnings("ignore")
@@ -27,16 +23,10 @@ import speech_recognition as sr
 import pyttsx3
 
 # LangChain V1.0 imports
-import asyncio
 from langchain_openai import ChatOpenAI
 from langgraph.prebuilt import create_react_agent
-from langchain_core.tools import Tool, tool
-from langchain_core.prompts import (
-    ChatPromptTemplate,
-    MessagesPlaceholder,
-    PromptTemplate,
-)
-from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
+from langchain_core.tools import tool
+from langchain_core.messages import HumanMessage, AIMessage
 
 # Import our custom dataloader module
 from dataloader import (
@@ -834,7 +824,7 @@ class AgriculturalAdvisoryApp:
                     break
 
                 # Process query through agent (streaming prints inline)
-                agent_response = self.process_query(user_input)
+                self.process_query(user_input)
                 print("\n" + "-" * 70)
 
             except KeyboardInterrupt:

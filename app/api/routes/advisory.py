@@ -3,7 +3,7 @@ Advisory API Routes - Direct advisory generation endpoints
 ===========================================================
 Provides /api/advisory endpoints for programmatic advisory generation.
 """
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any, List
 import logging

@@ -3,7 +3,6 @@ Advisory Agent Node - Generates final human-readable advisory
 =============================================================
 Wraps fertilizer_model.engines.llm_agent.build_advisory
 """
-from typing import Dict, Any
 import logging
 
 from app.agents.state import AdvisoryState, advance_node, set_error_state
@@ -28,7 +27,6 @@ async def advisory_agent_node(state: AdvisoryState) -> AdvisoryState:
 
         # Collect all pipeline data
         sensor_context = state.get("sensor_context")
-        crop_requirement = state.get("crop_requirement")
         deficiency_summary = state.get("deficiency_summary")
         fertilizer_recommendations = state.get("fertilizer_recommendations", [])
         timing_advice = state.get("timing_advice", [])
@@ -109,7 +107,6 @@ async def advisory_agent_node(state: AdvisoryState) -> AdvisoryState:
 
         if needs_review:
             from app.agents.state import HumanReview
-            from datetime import datetime
 
             state["human_review"] = HumanReview(
                 status="pending",

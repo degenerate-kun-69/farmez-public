@@ -3,7 +3,6 @@ Quantity Agent Node - Computes fertilizer quantities
 ====================================================
 Wraps fertilizer_model.engines.quantity_agent.compute_fertilizer_quantity
 """
-from typing import Dict, Any, List
 import logging
 
 from app.agents.state import AdvisoryState, advance_node, set_error_state
@@ -26,7 +25,6 @@ async def quantity_agent_node(state: AdvisoryState) -> AdvisoryState:
     try:
         # Import the engine function
         from fertilizer_model.engines.quantity_agent import compute_fertilizer_quantity
-        from fertilizer_model.utils.kb_loader import load_fertilizer_kb
 
         fertilizer_candidates = state.get("fertilizer_candidates", [])
         deficiency_summary = state.get("deficiency_summary")
@@ -50,7 +48,6 @@ async def quantity_agent_node(state: AdvisoryState) -> AdvisoryState:
         rainfall_24h = sensor_context.rainfall_24h
 
         # Call the quantity engine for each candidate
-        FERT_KB = load_fertilizer_kb()
         from app.agents.state import QuantityRecommendation
 
         recommendations = []

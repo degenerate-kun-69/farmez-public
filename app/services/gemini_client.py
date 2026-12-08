@@ -5,7 +5,6 @@ Factory for creating Gemini LLM instances with proper configuration.
 """
 from typing import Optional, Dict, Any
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.language_models import BaseChatModel
 
 from app.config import config
 
@@ -117,6 +116,12 @@ def get_llm() -> ChatGoogleGenerativeAI:
 
 # Model information
 GEMINI_MODELS = {
+    "gemini-3.6-flash": {
+        "description": "Default fast Gemini Flash model",
+        "context_window": 1_000_000,
+        "cost_per_1k_input": 0.000075,
+        "cost_per_1k_output": 0.0003
+    },
     "gemini-1.5-flash": {
         "description": "Fast, cost-effective model for high-volume tasks",
         "context_window": 1_000_000,

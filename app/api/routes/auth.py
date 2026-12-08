@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field, EmailStr
 from typing import Optional, Dict, Any
-from datetime import datetime, timedelta
+from datetime import datetime
 import logging
 
 from app.core.security import (
@@ -17,11 +17,9 @@ from app.core.security import (
     get_password_hash,
     verify_password,
     get_current_user,
-    ACCESS_TOKEN_EXPIRE_MINUTES,
-    REFRESH_TOKEN_EXPIRE_DAYS
+    ACCESS_TOKEN_EXPIRE_MINUTES
 )
 from app.core.database import get_db_session
-from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -139,7 +137,7 @@ def create_user_db(username: str, email: str, hashed_password: str, full_name: O
             "is_active": user.is_active,
             "created_at": user.created_at
         }
-    except Exception as e:
+    except Exception:
         db.rollback()
         raise
     finally:
@@ -177,7 +175,7 @@ async def register(user_data: UserRegister):
             hashed_password=hashed_password,
             full_name=user_data.full_name
         )
-    except Exception as e:
+    except Exception:
         logger.exception("User creation failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -326,7 +324,7 @@ async def refresh_token(request: RefreshTokenRequest):
         )
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         logger.exception("Token refresh failed")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -394,7 +392,7 @@ async def delete_account(current_user: dict = Depends(get_current_user)):
         return MessageResponse(message="Account deleted successfully")
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         db.rollback()
         logger.exception("Account deletion failed")
         raise HTTPException(

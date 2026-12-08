@@ -5,7 +5,7 @@ Provides /api/sensor endpoints for sensor data ingestion and weather.
 """
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from typing import Optional, Dict, Any, List
+from typing import Optional, List
 import logging
 
 from app.core.security import get_current_user
@@ -165,7 +165,6 @@ async def parse_sensor_query(
 
     try:
         # Simple query parser for comma-separated key=value pairs
-        import re
         params = {}
         # Split by comma, then parse key=value
         parts = [p.strip() for p in query.split(',')]

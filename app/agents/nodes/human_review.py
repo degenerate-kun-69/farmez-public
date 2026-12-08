@@ -107,7 +107,6 @@ async def request_human_review(state: AdvisoryState, reason: str) -> AdvisorySta
     This can be called from API endpoints to trigger review.
     """
     from app.agents.state import HumanReview
-    from datetime import datetime
 
     state["human_review"] = HumanReview(
         status="pending",

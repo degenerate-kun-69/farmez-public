@@ -7,13 +7,12 @@ from typing import Optional, List, Dict, Any
 import uuid
 import json
 import logging
-from datetime import datetime
 
 from app.core.database import (
     get_db_session,
     ChatSession,
     ChatMessage,
-    User,
+    AdvisoryRequest,
     create_chat_session,
     get_chat_session,
     add_chat_message,

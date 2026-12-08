@@ -3,9 +3,7 @@ Sensor Agent Node - Parses and validates sensor/input data
 ==========================================================
 Wraps fertilizer_model.engines.sensor_agent.build_sensor_context
 """
-from typing import Dict, Any
 import logging
-import re
 
 from app.agents.state import AdvisoryState, advance_node, set_error_state
 

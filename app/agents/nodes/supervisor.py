@@ -3,11 +3,9 @@ Supervisor Agent Node - Entry point and routing for the advisory pipeline
 =========================================================================
 Validates input, determines pipeline entry point, handles errors.
 """
-from typing import Dict, Any
 import logging
 
-from app.agents.state import AdvisoryState, create_initial_state, advance_node, set_error_state
-from app.services.gemini_client import create_gemini_llm_for_agent
+from app.agents.state import AdvisoryState, advance_node, set_error_state
 
 logger = logging.getLogger(__name__)
 

@@ -21,7 +21,7 @@ And set a secret key:
 """
 
 from flask import Blueprint, request, jsonify, session
-from auth import register_user, login_user, get_user_by_id, login_required, get_current_user
+from auth import register_user, login_user, get_user_by_id
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -75,7 +75,10 @@ def api_me():
     return jsonify({'success': True, 'user': {
         'id': user['user_uuid'],
         'username': user['username'],
-        'email': user['email']
+        'email': user['email'],
+        'crop_name': user.get('crop_name'),
+        'soil_type': user.get('soil_type'),
+        'plant_date': user.get('plant_date'),
     }})
 
 
