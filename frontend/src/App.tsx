@@ -1,691 +1,845 @@
-/* Farm EZ React Frontend - Complete Implementation */
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import './App.css';
+import { AuthOverlay } from './components/AuthOverlay';
+import { PermissionPopups } from './components/PermissionPopups';
+import { SensorModal } from './components/SensorModal';
+import { useGeolocationPermission } from './hooks/useGeolocationPermission';
+import { useSerialPermission, type SerialSensorPayload } from './hooks/useSerialPermission';
+import { renderMarkdown } from './utils/markdown';
+import type { ChatMessage, ChatSession, SensorReadings, UserProfile } from './types';
 
-import React, { useState, useRef } from 'react'
-import './App.css'
-import { PermissionGate } from './components/PermissionGate'
-
-// ===== Types =====
-export type SensorInput = {
-  crop: string
-  stage: string
-  soil_type: string
-  N: number
-  P: number
-  K: number
-  pH: number
-  city?: string
-  rainfall_24h?: number
-  temp?: number
-  wind_speed?: number
-}
-
-type AdvisoryOutput = {
-  final_advisory: string | null
-  sensor_context: SensorInput | null
-  crop_requirement: any | null
-  deficiency_summary: any | null
-  fertilizer_recommendations: Array<{fertilizer: string; kg_per_ha: number; priority_nutrient: string; delay: boolean}> | null
-  timing_advice: Array<{fertilizer: string; action: string; message: string; optimal_window: string | null}> | null
-  human_review?: {status: string; reason: string}
-}
-
-type Message = {
-  id: string
-  role: 'user' | 'assistant' | 'system'
-  content: string
-  timestamp: number
-  warning?: boolean
-  critical?: boolean
-}
-
-// ===== Default sensor values =====
-const DEFAULT_SENSOR: SensorInput = {
+const DEFAULT_READINGS: SensorReadings = {
   crop: 'wheat',
-  stage: 'vegetative',
   soil_type: 'loam',
+  stage: 'vegetative',
+  city: '',
+  latitude: null,
+  longitude: null,
+  temperature: null,
+  humidity: null,
+  moisture: null,
+  rainfall_24h: null,
+  wind_speed: null,
   N: 50,
   P: 30,
   K: 40,
   pH: 6.5,
-  city: '',
-  rainfall_24h: 0,
-  temp: 25,
-  humidity: 60,
-  wind_speed: 5
+  serialConnected: false,
+};
+
+const QUICK_PROMPTS = [
+  {
+    label: 'Fertilizer',
+    text: 'Best fertilizer for my soil?',
+    prompt: 'What fertilizer should I use for my current crop and soil conditions?',
+  },
+  {
+    label: 'Sensor',
+    text: 'Check my live farm sensors',
+    prompt: 'What are the current sensor readings and what do they mean for my farm?',
+  },
+  {
+    label: 'Timing',
+    text: 'When should I apply fertilizer?',
+    prompt: 'When is the best time to apply fertilizer this week?',
+  },
+  {
+    label: 'Sustainability',
+    text: 'Eco-friendly soil tips',
+    prompt: 'What are sustainable farming practices to reduce environmental impact?',
+  },
+];
+
+const TTS_STORAGE_KEY = 'farmez_tts_enabled';
+
+function normalizeTtsText(text: string): string {
+  return String(text)
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[#>*_~|-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
-// ===== App Component =====
 export default function App() {
-  const [messages, setMessages] = useState<Message[]>([])
-  const [inputValue, setInputValue] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
-  const [currentAdvisory, setCurrentAdvisory] = useState<AdvisoryOutput | null>(null)
-  const [showAdvisory, setShowAdvisory] = useState(false)
-  const [sensorData, setSensorData] = useState<SensorInput>(DEFAULT_SENSOR)
-  const [permissionsReady, setPermissionsReady] = useState(false)
-  const [permissionData, setPermissionData] = useState<Partial<SensorInput>>({})
-  const endpointRef = useRef<'/api/chat' | '/api/advisory' | null>(null)
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  // Append message to state
-  const addMessage = (msg: Omit<Message, 'id' | 'timestamp'>) => {
-    setMessages(prev => [...prev, {
-      id: crypto.randomUUID(),
-      role: msg.role,
-      content: msg.content,
-      timestamp: Date.now(),
-      ...(msg.warning ? { warning: true } : {}),
-      ...(msg.critical ? { critical: true } : {})
-    }])
-  }
+  const [sessions, setSessions] = useState<Record<string, ChatSession>>({});
+  const [currentChatId, setCurrentChatId] = useState<string>(() => `sess_${Date.now()}`);
+  const [promptInput, setPromptInput] = useState('');
+  const [isStreaming, setIsStreaming] = useState(false);
 
-  // Clear chat and reset state
-  const clearChat = () => {
-    setMessages([])
-    setCurrentAdvisory(null)
-    setShowAdvisory(false)
-    setSensorData(DEFAULT_SENSOR)
-    endpointRef.current = null
-  }
+  const [readings, setReadings] = useState<SensorReadings>(DEFAULT_READINGS);
+  const [sensorModalOpen, setSensorModalOpen] = useState(false);
+  const [activePopup, setActivePopup] = useState<'location' | 'serial' | null>(null);
+  const [weatherSummary, setWeatherSummary] = useState<string | null>(null);
 
-  // Handle chat message submission
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!inputValue.trim() || isLoading) return
+  const [ttsEnabled, setTtsEnabled] = useState<boolean>(() => {
+    const saved = localStorage.getItem(TTS_STORAGE_KEY);
+    return saved === null ? true : saved === 'true';
+  });
+  const [isRecording, setIsRecording] = useState(false);
 
-    addMessage({ role: 'user', content: inputValue.trim() })
-    setInputValue('')
-    setIsLoading(true)
+  const chatViewportRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const promptedPermissionsRef = useRef(false);
+
+  const handleSerialData = useCallback((payload: SerialSensorPayload) => {
+    setReadings((prev) => ({
+      ...prev,
+      ...(payload.N !== undefined ? { N: payload.N } : {}),
+      ...(payload.P !== undefined ? { P: payload.P } : {}),
+      ...(payload.K !== undefined ? { K: payload.K } : {}),
+      ...(payload.pH !== undefined ? { pH: payload.pH } : {}),
+      ...(payload.moisture !== undefined ? { moisture: payload.moisture } : {}),
+      ...(payload.temperature !== undefined ? { temperature: payload.temperature } : {}),
+      ...(payload.humidity !== undefined ? { humidity: payload.humidity } : {}),
+      serialConnected: true,
+    }));
+  }, []);
+
+  const geo = useGeolocationPermission();
+  const serial = useSerialPermission(handleSerialData);
+
+  const currentMessages = sessions[currentChatId]?.messages ?? [];
+
+  const scrollToBottom = useCallback(() => {
+    const vp = chatViewportRef.current;
+    if (vp) {
+      vp.scrollTop = vp.scrollHeight;
+    }
+  }, []);
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [currentMessages.length, isStreaming, scrollToBottom]);
+
+  const speakText = useCallback(
+    (text: string) => {
+      if (!ttsEnabled || typeof window === 'undefined' || !window.speechSynthesis || !text) return;
+      const clean = normalizeTtsText(text);
+      if (!clean) return;
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(clean.slice(0, 600));
+      utterance.lang = 'en-IN';
+      window.speechSynthesis.speak(utterance);
+    },
+    [ttsEnabled]
+  );
+
+  const createNewChat = useCallback(() => {
+    const id = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+    setSessions((prev) => ({
+      ...prev,
+      [id]: {
+        id,
+        title: 'New Chat',
+        messages: [],
+        updatedAt: new Date().toISOString(),
+      },
+    }));
+    setCurrentChatId(id);
+    setSidebarOpen(false);
+  }, []);
+
+  const loadSavedChats = useCallback(async () => {
+    try {
+      const res = await fetch('/api/history');
+      if (!res.ok) {
+        createNewChat();
+        return;
+      }
+      const data = await res.json();
+      if (!data.success || !data.sessions) {
+        createNewChat();
+        return;
+      }
+
+      const loaded: Record<string, ChatSession> = {};
+      const entries = Object.entries(data.sessions as Record<string, Array<Record<string, unknown>>>);
+      for (const [sid, msgs] of entries) {
+        const mapped: ChatMessage[] = (msgs || []).map((m, idx) => ({
+          id: `${sid}_${idx}`,
+          sender: m.sender === 'user' ? 'user' : 'ai',
+          content: String(m.content || ''),
+          timestamp: String(m.timestamp || new Date().toISOString()),
+        }));
+        const firstUser = mapped.find((m) => m.sender === 'user');
+        const titleRaw = firstUser?.content || 'New Chat';
+        loaded[sid] = {
+          id: sid,
+          title: titleRaw.slice(0, 40) + (titleRaw.length > 40 ? '…' : ''),
+          messages: mapped,
+          updatedAt: mapped[mapped.length - 1]?.timestamp || new Date().toISOString(),
+        };
+      }
+
+      if (Object.keys(loaded).length === 0) {
+        createNewChat();
+        return;
+      }
+
+      const sortedIds = Object.keys(loaded).sort((a, b) =>
+        loaded[b].updatedAt.localeCompare(loaded[a].updatedAt)
+      );
+      setSessions(loaded);
+      setCurrentChatId(sortedIds[0]);
+    } catch {
+      createNewChat();
+    }
+  }, [createNewChat]);
+
+  const handleEnterApp = useCallback(
+    (authenticatedUser: UserProfile) => {
+      setUser(authenticatedUser);
+      setReadings((prev) => ({
+        ...prev,
+        ...(authenticatedUser.crop_name ? { crop: authenticatedUser.crop_name } : {}),
+        ...(authenticatedUser.soil_type ? { soil_type: authenticatedUser.soil_type } : {}),
+      }));
+      void loadSavedChats();
+      if (!promptedPermissionsRef.current) {
+        promptedPermissionsRef.current = true;
+        setActivePopup('location');
+      }
+    },
+    [loadSavedChats]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/auth/me')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.success && data.user) {
+          handleEnterApp(data.user);
+        }
+        setAuthChecked(true);
+      })
+      .catch(() => {
+        if (!cancelled) setAuthChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [handleEnterApp]);
+
+  const handleAllowLocation = async () => {
+    const filled = await geo.requestPositionAndAutofill();
+    if (!filled) return;
+
+    setReadings((prev) => ({
+      ...prev,
+      latitude: filled.latitude,
+      longitude: filled.longitude,
+      city: filled.city || prev.city,
+      temperature: filled.temperature ?? prev.temperature,
+      humidity: filled.humidity ?? prev.humidity,
+      moisture: filled.moisture ?? prev.moisture,
+      rainfall_24h: filled.rainfall_24h ?? prev.rainfall_24h,
+      wind_speed: filled.wind_speed ?? prev.wind_speed,
+      weatherSource: 'Open-Meteo',
+    }));
+
+    const parts = [
+      filled.city || `${filled.latitude.toFixed(2)}, ${filled.longitude.toFixed(2)}`,
+      filled.temperature !== null ? `${filled.temperature.toFixed(1)}°C` : null,
+      filled.humidity !== null ? `${filled.humidity.toFixed(0)}% RH` : null,
+      filled.moisture !== null ? `Soil ${filled.moisture.toFixed(1)}%` : null,
+    ].filter(Boolean);
+    setWeatherSummary(parts.join(' • '));
+
+    // Persist autofilled weather/soil values if backend supports /api/sensor/manual-input
+    void fetch('/api/sensor/manual-input', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        values: {
+          ...(filled.temperature !== null ? { soil_temp: filled.temperature } : {}),
+          ...(filled.humidity !== null ? { humidity: filled.humidity } : {}),
+          ...(filled.moisture !== null ? { soil_moisture: filled.moisture } : {}),
+        },
+      }),
+    }).catch(() => {});
+  };
+
+  const handleAllowSerial = async () => {
+    const connected = await serial.requestAndConnect();
+    if (connected) {
+      setReadings((prev) => ({ ...prev, serialConnected: true }));
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore network errors on logout
+    }
+    setUser(null);
+    promptedPermissionsRef.current = false;
+    setActivePopup(null);
+  };
+
+  const sendMessage = async (overrideText?: string) => {
+    const text = (overrideText ?? promptInput).trim();
+    if (!text || isStreaming) return;
+
+    const targetChatId = sessions[currentChatId] ? currentChatId : `sess_${Date.now()}`;
+    if (!overrideText) {
+      setPromptInput('');
+      if (textareaRef.current) textareaRef.current.style.height = 'auto';
+    }
+
+    const userMsg: ChatMessage = {
+      id: `u_${Date.now()}`,
+      sender: 'user',
+      content: text,
+      timestamp: new Date().toISOString(),
+    };
+
+    const aiMsgId = `a_${Date.now()}`;
+    const aiPlaceholder: ChatMessage = {
+      id: aiMsgId,
+      sender: 'ai',
+      content: '',
+      timestamp: new Date().toISOString(),
+    };
+
+    setSessions((prev) => {
+      const existing = prev[targetChatId] || {
+        id: targetChatId,
+        title: 'New Chat',
+        messages: [],
+        updatedAt: new Date().toISOString(),
+      };
+      const isFirstUser = existing.messages.every((m) => m.sender !== 'user');
+      return {
+        ...prev,
+        [targetChatId]: {
+          ...existing,
+          title: isFirstUser ? text.slice(0, 40) + (text.length > 40 ? '…' : '') : existing.title,
+          messages: [...existing.messages, userMsg, aiPlaceholder],
+          updatedAt: new Date().toISOString(),
+        },
+      };
+    });
+    setCurrentChatId(targetChatId);
+    setIsStreaming(true);
+
+    const updateAiContent = (content: string) => {
+      setSessions((prev) => {
+        const chat = prev[targetChatId];
+        if (!chat) return prev;
+        return {
+          ...prev,
+          [targetChatId]: {
+            ...chat,
+            updatedAt: new Date().toISOString(),
+            messages: chat.messages.map((m) => (m.id === aiMsgId ? { ...m, content } : m)),
+          },
+        };
+      });
+    };
 
     try {
-      const response = await fetch(endpointRef.current || '/api/chat', {
+      const res = await fetch('/api/chat/stream', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message: inputValue.trim(),
-          session_id: 'current-session',
-          user_id: 'user-123',
-          stream: true
-        })
+          message: text,
+          session_id: targetChatId,
+          sensor_context: readings,
+        }),
+      });
+
+      if (!res.ok) {
+        let errMsg = `HTTP ${res.status}`;
+        try {
+          const errJson = await res.json();
+          errMsg = errJson.error || errJson.detail || errMsg;
+        } catch {
+          // Ignore parse error
+        }
+        updateAiContent(`⚠️ Error: ${errMsg}`);
+        return;
       }
 
-      if (!response.ok) {
-        const errData = await response.json()
-        throw new Error(errData.detail || `HTTP ${response.status}`)
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json') || !res.body) {
+        const data = await res.json();
+        const reply = data.response || data.reply || data.advisory || 'No response received.';
+        updateAiContent(reply);
+        speakText(reply);
+        return;
       }
 
-      // Read streaming SSE response
-      const reader = response.body?.getReader()
-      if (!reader) {
-        throw new Error('No response body reader available')
-      }
-      const decoder = new TextDecoder()
-      const chunks: string[] = []
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      let fullText = '';
 
       while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        chunks.push(decoder.decode(value, { stream: true }))
-      }
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split('\n\n');
+        buffer = events.pop() || '';
 
-      const fullText = chunks.join('')
-      // Parse SSE events to extract the final advisory
-      let advisoryText = ''
-      let parsedAdvisory: AdvisoryOutput | null = null
-
-      // Extract the final advisory from the streamed response
-      const lines = fullText.split('\n')
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const data = line.substring(6).trim()
-          if (data === '[DONE]') break
+        for (const evt of events) {
+          const dataLine = evt.split('\n').find((line) => line.startsWith('data: '));
+          if (!dataLine) continue;
+          const raw = dataLine.slice(6).trim();
+          if (raw === '[DONE]') continue;
           try {
-            const event = JSON.parse(data)
-            // Look for advisory data in the events
-            if (event.node === 'advisory_agent' || event.state?.final_advisory) {
-              advisoryText = event.state?.final_advisory || ''
+            const payload = JSON.parse(raw);
+            if (payload.type === 'token') {
+              fullText += payload.token || '';
+              updateAiContent(fullText);
+            } else if (payload.type === 'advisory_chunk') {
+              fullText += payload.content || '';
+              updateAiContent(fullText);
+            } else if (payload.type === 'complete' && payload.final_state?.final_advisory) {
+              fullText = payload.final_state.final_advisory;
+              updateAiContent(fullText);
+            } else if (payload.type === 'error') {
+              fullText = `⚠️ Error: ${payload.error || 'Streaming failed.'}`;
+              updateAiContent(fullText);
             }
-            if (event.state?.final_advisory) {
-              parsedAdvisory = event.state
-            }
-          } catch (e) {
-            // Not JSON, ignore
+          } catch {
+            // Ignore malformed SSE event chunks
           }
         }
       }
 
-      // If no advisory was found in stream, try to extract from last chunk
-      if (!parsedAdvisory) {
-        // Try to get advisory from the backend response
+      const finalText = fullText.trim() || 'No response received.';
+      updateAiContent(finalText);
+      speakText(finalText);
+    } catch {
+      updateAiContent('⚠️ Cannot connect to chat backend right now.');
+    } finally {
+      setIsStreaming(false);
+    }
+  };
+
+  const toggleTts = () => {
+    setTtsEnabled((prev) => {
+      const next = !prev;
+      localStorage.setItem(TTS_STORAGE_KEY, String(next));
+      if (!next && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+      return next;
+    });
+  };
+
+  const startRecording = async () => {
+    if (isRecording) {
+      mediaRecorderRef.current?.stop();
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      alert('Microphone not available in this browser/context.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+      audioChunksRef.current = [];
+      setIsRecording(true);
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        setIsRecording(false);
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
         try {
-          // The /api/chat endpoint may return JSON; if stream failed, fall back
-          const jsonResponse = await response.json()
-          if (jsonResponse.response) {
-            advisoryText = jsonResponse.response
-            parsedAdvisory = {
-              final_advisory: jsonResponse.response,
-              sensor_context: jsonResponse.advisory_data?.sensor_context || null,
-              crop_requirement: jsonResponse.advisory_data?.crop_requirement || null,
-              deficiency_summary: jsonResponse.advisory_data?.deficiency_summary || null,
-              fertilizer_recommendations: jsonResponse.advisory_data?.fertilizer_recommendations || [],
-              timing_advice: jsonResponse.advisory_data?.timing_advice || []
-            }
+          const fd = new FormData();
+          fd.append('audio', blob, 'rec.webm');
+          fd.append('language', 'en-IN');
+          const res = await fetch('/api/transcribe', { method: 'POST', body: fd });
+          const data = await res.json();
+          if (data.success && data.text) {
+            void sendMessage(data.text);
           }
-        } catch (e) {
-          // Keep what we have
+        } catch {
+          // Ignore transcription error when offline
         }
-      }
+      };
 
-      // Display assistant response
-      addMessage({
-        role: 'assistant',
-        content: advisoryText || 'I received your request but could not generate a response.',
-      })
-
-      // If we have a full advisory, display it
-      if (parsedAdvisory && parsedAdvisory.final_advisory) {
-        setCurrentAdvisory(parsedAdvisory)
-        setShowAdvisory(true)
-      }
-
-    } catch (error: any) {
-      console.error('Chat error:', error)
-      addMessage({
-        role: 'system',
-        content: `Error: ${error.message || 'Unknown error occurred'}`,
-        critical: true
-      })
-    } finally {
-      setIsLoading(false)
+      recorder.start();
+      setTimeout(() => {
+        if (recorder.state === 'recording') recorder.stop();
+      }, 30000);
+    } catch (err: unknown) {
+      setIsRecording(false);
+      alert(`Microphone error: ${err instanceof Error ? err.message : 'Access denied'}`);
     }
-  }
+  };
 
-// Generate advisory from sensor data
-  const generateAdvisory = async () => {
-    setIsLoading(true)
+  const sortedSessions = Object.values(sessions).sort((a, b) =>
+    b.updatedAt.localeCompare(a.updatedAt)
+  );
 
-    try {
-      const response = await fetch('/api/advisory/quick', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          natural_language_query: `For ${sensorData.crop} at ${sensorData.stage} stage with soil pH ${sensorData.pH}, N=${sensorData.N} kg/ha, P=${sensorData.P} kg/ha, K=${sensorData.K} kg/ha, in ${sensorData.city || 'the area'}. Recommend fertilizer and timing.`
-        })
-      })
-
-      if (!response.ok) {
-        const errData = await response.json()
-        throw new Error(errData.detail || `HTTP ${response.status}`)
-      }
-
-      const data = await response.json()
-
-      // Display the advisory
-      setCurrentAdvisory({
-        final_advisory: data.advisory_text,
-        sensor_context: data.sensor_context,
-        crop_requirement: data.crop_requirement,
-        deficiency_summary: data.deficiency_summary,
-        fertilizer_recommendations: data.fertilizer_recommendations || [],
-        timing_advice: data.timing_advice || []
-      })
-      setShowAdvisory(true)
-
-    } catch (error: any) {
-      console.error('Advisory generation error:', error)
-      addMessage({
-        role: 'system',
-        content: `Error generating advisory: ${error.message || 'Unknown error'}`,
-        critical: true
-      })
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  // Handle sensor form submit
-  const handleSensorSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-
-    // Merge permission data (from GPS/Arduino) with form data
-    const mergedData = { ...sensorData, ...permissionData }
-
-    setIsLoading(true)
-
-    try {
-      const response = await fetch('/api/sensor/context', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          crop: mergedData.crop,
-          stage: mergedData.stage,
-          soil_type: mergedData.soil_type,
-          N: mergedData.N,
-          P: mergedData.P,
-          K: mergedData.K,
-          pH: mergedData.pH,
-          city: mergedData.city,
-          rainfall_24h: mergedData.rainfall_24h,
-          temp: mergedData.temp,
-          humidity: mergedData.humidity,
-          wind_speed: mergedData.wind_speed
-        })
-      })
-
-      if (!response.ok) {
-        const errData = await response.json()
-        throw new Error(errData.detail || `HTTP ${response.status}`)
-      }
-
-      const data = await response.json()
-      setSensorData(data.sensor_context || DEFAULT_SENSOR)
-      addMessage({
-        role: 'system',
-        content: `Sensor context built: ${data.sensor_context?.crop} at ${data.sensor_context?.stage} stage, soil ${data.sensor_context?.soil_type}, N:${data.sensor_context?.N}, P:${data.sensor_context?.P}, K:${data.sensor_context?.K}, pH:${data.sensor_context?.pH}`,
-      })
-
-      // Now generate advisory
-      await generateAdvisory()
-
-    } catch (error: any) {
-      console.error('Sensor context error:', error)
-      addMessage({
-        role: 'system',
-        content: `Error building sensor context: ${error.message || 'Unknown error'}`,
-        critical: true
-      })
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  // Handle permission data from PermissionGate
-  const handlePermissionDataReady = (data: Partial<SensorInput>) => {
-    setPermissionData(prev => ({ ...prev, ...data }))
-    setPermissionsReady(true)
-  }
-
-  // Format kg/ha display
-  const formatKgHa = (val: number | null | undefined) => {
-    if (val === null || val === undefined) return 'N/A'
-    return `${val.toFixed(2)} kg/ha`
-  }
-
-  // Format deficiency level
-  const formatDeficiencyLevel = (level: string | undefined) => {
-    const levels: Record<string, string> = {
-      'high': 'High ⚠️',
-      'medium': 'Medium ℹ️',
-      'low': 'Low ✓',
-      'none': 'Sufficient ✓',
-      'unknown': 'Unknown ?'
-    }
-    return levels[level || 'unknown'] || 'Unknown ?'
-  }
-
-  // Render warning banner if needed
-  const renderWarningBanner = (advisory: AdvisoryOutput | null): React.ReactElement | null => {
-    if (!advisory) return null
-
-    const advisoryLower = (advisory.final_advisory || '').toLowerCase()
-    const hasHighQuantity = advisory.fertilizer_recommendations?.some(r => r.kg_per_ha > 500) || false
-    const majorityDelay = (advisory.timing_advice || []).filter(t => t.action === 'delay').length > (advisory.timing_advice || []).length / 2
-
-    if (advisoryLower.includes('warning') || advisoryLower.includes('critical') || hasHighQuantity || majorityDelay) {
-      return (
-        <div className="message warning" style={{ margin: '20px 0', padding: '15px', background: '#fff3cd', color: '#856404', borderLeft: '4px solid #e67e22' }}>
-          <strong>⚠️ Review Required:</strong> This advisory contains factors that require human review.
-          <br />High quantity recommendations (&gt;500 kg/ha), majority delay advice, or warning/critical flags are present.
-        </div>
-      )
-    }
-    return null
-  }
+  const authVisible = authChecked && !user;
 
   return (
-    <div>
-      <header className="header">
-        <div className="nav">
-          <a href="/" className="logo">Farm EZ</a>
-          <div className="nav-links">
-            <a href="#">Home</a>
-            <a href="#">Advisories</a>
-            <a href="#">Settings</a>
-          </div>
-        </div>
-      </header>
+    <>
+      <div id="app-shell" className={authVisible ? 'blurred' : ''}>
+        <div
+          className={`sidebar-overlay ${sidebarOpen ? 'show' : ''}`}
+          onClick={() => setSidebarOpen(false)}
+        />
 
-      <main>
-        {/* Chat Interface */}
-        <div className="chat-container" id="chatContainer">
-          <div className="chat-header">Farm EZ Advisory</div>
-          <div className="chat-messages" ref={el => el?.scrollIntoView({ behavior: 'smooth', block: 'end' })}>
-            {messages.map(msg => (
-              <div key={msg.id} className={`message ${msg.role}`}>
-                {msg.content}
-                {msg.timestamp && <div style={{ fontSize: '0.7rem', color: '#666', marginTop: '4px' }}>{new Date(msg.timestamp).toLocaleTimeString()}</div>}
+        <aside className={`sidebar ${sidebarOpen ? 'show' : ''}`}>
+          <div className="sidebar-header">
+            <div className="logo-row">
+              <div className="logo">
+                <div className="logo-icon">🌾</div>
+                Farm<span>EZ</span>
               </div>
-            ))}
-            {isLoading && <div className="message system" style={{ alignSelf: 'center' }}>Generating advisory...</div>}
-          </div>
 
-          {/* Chat Input Form */}
-          <form onSubmit={handleSubmit} className="chat-input-form" style={{ display: 'flex', gap: '10px', padding: '10px', borderTop: '1px solid #eee' }}>
-            <input
-              type="text"
-              value={inputValue}
-              onChange={e => setInputValue(e.target.value)}
-              placeholder="Ask about fertilizer, timing, or crop conditions..."
-              style={{ flex: 1, padding: '10px', border: '1px solid #ddd', borderRadius: 4, fontSize: '1rem' }}
-              disabled={isLoading}
-            />
-            <button
-              type="submit"
-              disabled={isLoading || !inputValue.trim()}
-              style={{ padding: '10px 20px', background: '#3b82f6', color: 'white', border: 'none', borderRadius: 4, cursor: isLoading ? 'not-allowed' : 'pointer', opacity: isLoading ? 0.6 : 1 }}
-            >
-              {isLoading ? 'Sending...' : 'Send'}
-            </button>
-          </form>
-        </div>
-
-        {/* Permission Gate - requests location & serial access before showing sensor form */}
-        {!permissionsReady && (
-          <PermissionGate
-            onSensorDataReady={handlePermissionDataReady}
-            initialSensorData={sensorData}
-          />
-        )}
-
-        {/* Sensor Input Form */}
-        {permissionsReady && (
-          <div className="sensor-form" style={{ marginBottom: '20px' }}>
-            <h3>🌱 Crop Nutrient Advisory</h3>
-            <form onSubmit={handleSensorSubmit} className="sensor-form">
-            <div className="form-row">
-              <label>Crop Type</label>
-              <select
-                value={sensorData.crop || ''}
-                onChange={e => setSensorData(prev => ({...prev, crop: e.target.value}))}
-                required
-              >
-                <option value="">Select crop</option>
-                <option value="wheat">Wheat</option>
-                <option value="rice">Rice</option>
-                <option value="maize">Maize</option>
-                <option value="cotton">Cotton</option>
-                <option value="sugarcane">Sugarcane</option>
-                <option value="groundnut">Groundnut</option>
-              </select>
-            </div>
-
-            <div className="form-row">
-              <label>Growth Stage</label>
-              <select
-                value={sensorData.stage || ''}
-                onChange={e => setSensorData(prev => ({...prev, stage: e.target.value}))}
-                required
-              >
-                <option value="">Select stage</option>
-                <option value="vegetative">Vegetative</option>
-                <option value="flowering">Flowering</option>
-                <option value="fruit_set">Fruit Set</option>
-                <option value="maturity">Maturity</option>
-                <option value="harvest">Harvest</option>
-              </select>
-            </div>
-
-            <div className="form-row">
-              <label>Soil Type</label>
-              <select
-                value={sensorData.soil_type || ''}
-                onChange={e => setSensorData(prev => ({...prev, soil_type: e.target.value}))}
-                required
-              >
-                <option value="">Select soil type</option>
-                <option value="sandy">Sandy</option>
-                <option value="loam">Loam</option>
-                <option value="clay">Clay</option>
-                <option value="silty">Silty</option>
-                <option value="clay loam">Clay Loam</option>
-              </select>
-            </div>
-
-            <div className="form-row">
-              <label>Soil NPK (kg/ha)</label>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
-                <input
-                  type="number"
-                  value={sensorData.N ?? ''}
-                  onChange={e => setSensorData(prev => ({...prev, N: Number(e.target.value) || 0}))}
-                  placeholder="N"
-                  min="0"
-                  step="1"
-                />
-                <input
-                  type="number"
-                  value={sensorData.P ?? ''}
-                  onChange={e => setSensorData(prev => ({...prev, P: Number(e.target.value) || 0}))}
-                  placeholder="P"
-                  min="0"
-                  step="1"
-                />
-                <input
-                  type="number"
-                  value={sensorData.K ?? ''}
-                  onChange={e => setSensorData(prev => ({...prev, K: Number(e.target.value) || 0))}
-                  placeholder="K"
-                  min="0"
-                  step="1"
-                />
-              </div>
-            </div>
-
-            <div className="form-row">
-              <label>Soil pH</label>
-              <input
-                type="number"
-                value={sensorData.pH ?? ''}
-                onChange={e => setSensorData(prev => ({...prev, pH: Number(e.target.value) || 6.5}))}
-                placeholder="e.g., 6.5"
-                min="0"
-                step="0.1"
-              />
-            </div>
-
-            <div className="form-row">
-              <label>Location (City)</label>
-              <input
-                type="text"
-                value={sensorData.city || ''}
-                onChange={e => setSensorData(prev => ({...prev, city: e.target.value}))}
-                placeholder="e.g., Delhi, Mumbai, Chennai"
-              />
-              <small>Optional - used for weather-based timing advice</small>
-            </div>
-
-            <div className="form-row">
-              <label>Recent Rainfall (24h, mm)</label>
-              <input
-                type="number"
-                value={sensorData.rainfall_24h ?? ''}
-                onChange={e => setSensorData(prev => ({...prev, rainfall_24h: Number(e.target.value) || 0))}
-                placeholder="e.g., 10.5"
-                min="0"
-                step="0.1"
-              />
-              <small>Optional - affects timing recommendations</small>
-            </div>
-
-            <div className="form-row">
-              <label>Temperature (°C)</label>
-              <input
-                type="number"
-                value={sensorData.temp ?? ''}
-                onChange={e => setSensorData(prev => ({...prev, temp: Number(e.target.value) || 25))}
-                placeholder="e.g., 28"
-                min="-10"
-                step="0.5"
-              />
-              <small>Optional</small>
-            </div>
-
-            <div className="form-row">
-              <label>Humidity (%)</label>
-              <input
-                type="number"
-                value={sensorData.humidity ?? ''}
-                onChange={e => setSensorData(prev => ({...prev, humidity: Number(e.target.value) || 60))}
-                placeholder="e.g., 65"
-                min="0"
-                max="100"
-                step="1"
-              />
-              <small>Optional</small>
-            </div>
-
-            <div className="form-row">
-              <label>Wind Speed (km/h)</label>
-              <input
-                type="number"
-                value={sensorData.wind_speed ?? ''}
-                onChange={e => setSensorData(prev => ({...prev, wind_speed: Number(e.target.value) || 5))}
-                placeholder="e.g., 8"
-                min="0"
-                step="0.5"
-              />
-              <small>Optional</small>
-            </div>
-
-            <button type="submit" className="submit-btn" disabled={isLoading}>
-              {isLoading ? 'Generating...' : 'Generate Advisory'}
-            </button>
-          </form>
-        </div>
-        )}
-
-        {/* Advisory Display */}
-        {currentAdvisory && showAdvisory && (
-          <div className="advisory-card visible">
-            <div className="advisory-title">
-              <span className="nutrient-badge">Farm EZ Advisory</span>
-              <span>for {currentAdvisory.sensor_context?.crop}</span>
-            </div>
-
-            <div className="advisory-text" id="advisoryText">
-              {currentAdvisory.final_advisory || 'Generating advisory...'}
-            </div>
-
-            <div className="advisory-meta">
-              <span>Crop: {currentAdvisory.sensor_context?.crop || 'N/A'} |
-              Stage: {currentAdvisory.sensor_context?.stage || 'N/A'} |
-              Soil: {currentAdvisory.sensor_context?.soil_type || 'N/A'} |
-              pH: {currentAdvisory.sensor_context?.pH || 'N/A'}</span>
-            </div>
-
-            {/* Warning Banner */}
-            {renderWarningBanner(currentAdvisory)}
-
-            {/* Nutrient Deficiency Summary */}
-            {currentAdvisory.deficiency_summary && (
-              <div style={{ margin: '20px 0', padding: '15px', background: '#f8f9fa', borderRadius: 8, border: '1px solid #dee2e6' }}>
-                <div style={{ fontWeight: 500, marginBottom: '10px' }}>Nutrient Deficiency Analysis</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px' }}>
-                  <div>
-                    <div style={{ fontSize: '0.8rem', color: '#666' }}>Nitrogen (N)</div>
-                    <div>
-                      <span className="nutrient-badge">{formatDeficiencyLevel(currentAdvisory.deficiency_summary.N?.level)}</span>
-                      <span className="kg-badge">{formatKgHa(currentAdvisory.deficiency_summary.N?.deficiency_kg_per_ha)}</span>
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.8rem', color: '#666' }}>Phosphorus (P)</div>
-                    <div>
-                      <span className="nutrient-badge">{formatDeficiencyLevel(currentAdvisory.deficiency_summary.P?.level)}</span>
-                      <span className="kg-badge">{formatKgHa(currentAdvisory.deficiency_summary.P?.deficiency_kg_per_ha)}</span>
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.8rem', color: '#666' }}>Potassium (K)</div>
-                    <div>
-                      <span className="nutrient-badge">{formatDeficiencyLevel(currentAdvisory.deficiency_summary.K?.level)}</span>
-                      <span className="kg-badge">{formatKgHa(currentAdvisory.deficiency_summary.K?.deficiency_kg_per_ha)}</span>
-                    </div>
-                  </div>
+              <div className="user-chip">
+                <div className="user-chip-avatar">
+                  {(user?.username?.[0] || '?').toUpperCase()}
                 </div>
+                <span>{user?.username || 'User'}</span>
               </div>
-            )}
+            </div>
 
-            {/* Fertilizer Recommendations */}
-            {currentAdvisory.fertilizer_recommendations && currentAdvisory.fertilizer_recommendations.length > 0 && (
-              <div style={{ margin: '20px 0', padding: '15px', background: '#f8f9fa', borderRadius: 8, border: '1px solid #dee2e6' }}>
-                <div style={{ fontWeight: 500, marginBottom: '10px' }}>Fertilizer Recommendations</div>
-                <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-                  {currentAdvisory.fertilizer_recommendations.map((rec, i) => (
-                    <li key={i} style={{ padding: '8px 12px', margin: '4px 0', background: '#fff', borderRadius: 6, border: '1px solid #e9ecef' }}>
-                      <span style={{ fontWeight: 500 }}>{rec.fertilizer}</span>
-                      <span style={{ float: 'right', color: '#3b82f6', fontWeight: 'bold' }}>{formatKgHa(rec.kg_per_ha)}</span>
-                      {rec.delay && <span style={{ color: '#e67e22', marginLeft: '10px' }}>⚠️ Delay</span>}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <button type="button" className="new-chat-btn" onClick={createNewChat}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+              New Chat
+            </button>
+          </div>
 
-            {/* Timing Advice */}
-            {currentAdvisory.timing_advice && currentAdvisory.timing_advice.length > 0 && (
-              <div style={{ margin: '20px 0', padding: '15px', background: '#f8f9fa', borderRadius: 8, border: '1px solid #dee2e6' }}>
-                <div style={{ fontWeight: 500, marginBottom: '10px' }}>Application Timing</div>
-                <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-                  {currentAdvisory.timing_advice.map((adv, i) => (
-                    <li key={i} style={{ padding: '8px 12px', margin: '4px 0', background: '#fff', borderRadius: 6, border: '1px solid #e9ecef' }}>
-                      <strong>{adv.fertilizer}:</strong> {adv.action}
-                      {adv.optimal_window && <span style={{ color: '#3b82f6', fontSize: '0.8rem' }}>— optimal window: {adv.optimal_window}</span>}
-                      <p style={{ fontSize: '0.75rem', color: '#666', margin: '4px 0 0' }}>{adv.message}</p>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+          <div className="sidebar-section-label">Recent Chats</div>
 
-            {/* Human Review Notice */}
-            {currentAdvisory.human_review && (
-              <div style={{ margin: '20px 0', padding: '12px', background: '#f8d7da', borderRadius: 6, border: '1px solid #f5c6cb' }}>
-                <div style={{ fontWeight: 500, fontSize: '0.85rem' }}><strong>Human Review Required</strong></div>
-                <div style={{ fontSize: '0.75rem', color: '#721c24', margin: '4px 0' }}>{currentAdvisory.human_review.reason}</div>
-                <small style={{ color: '#721c24' }}>This advisory has been flagged for human review due to high quantities, warning/critical flags, or majority delay recommendations.</small>
-              </div>
-            )}
+          <div className="chat-history-list">
+            <ul className="chat-list">
+              {sortedSessions.map((chat) => (
+                <li key={chat.id}>
+                  <button
+                    type="button"
+                    className={`chat-history-item ${chat.id === currentChatId ? 'active' : ''}`}
+                    onClick={() => {
+                      setCurrentChatId(chat.id);
+                      setSidebarOpen(false);
+                    }}
+                  >
+                    <span className="chat-dot" />
+                    <span>{chat.title}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
 
-            {/* Action buttons */}
-            <div style={{ marginTop: '20px', paddingTop: '15px', borderTop: '1px solid #e9ecef' }}>
-              <button
-                onClick={clearChat}
-                style={{
-                  width: '100%', padding: '10px', background: '#e74c3c', color: 'white',
-                  border: 'none', borderRadius: 6, fontWeight: 500, cursor: 'pointer', marginTop: '10px'
-                }}
+          <div className="sidebar-footer">
+            <button
+              type="button"
+              className="sidebar-footer-btn"
+              onClick={() => {
+                setSensorModalOpen(true);
+                setSidebarOpen(false);
+              }}
+            >
+              <span className="btn-icon">📡</span>
+              Sensor Readings
+            </button>
+
+            <button
+              type="button"
+              className="sidebar-footer-btn"
+              onClick={() => {
+                setActivePopup('location');
+                setSidebarOpen(false);
+              }}
+            >
+              <span className="btn-icon">📍</span>
+              Location & Serial
+            </button>
+
+            <button
+              type="button"
+              className="sidebar-footer-btn"
+              onClick={() => {
+                setSidebarOpen(false);
+                void sendMessage('Give me a fertilizer recommendation based on my current sensor readings.');
+              }}
+            >
+              <span className="btn-icon">✅</span>
+              Quick Recommendation
+            </button>
+
+            <button type="button" className="sidebar-footer-btn danger" onClick={() => void handleLogout()}>
+              <span className="btn-icon">🚪</span>
+              Sign Out
+            </button>
+          </div>
+        </aside>
+
+        <div className="main-area">
+          <div className="top-bar">
+            <button
+              type="button"
+              className="hamburger-btn"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open menu"
+            >
+              ☰
+            </button>
+
+            <div className="model-badge">
+              <div className="model-dot" />
+              <span>FarmEZ AI</span>
+            </div>
+
+            <div className="sensor-strip">
+              <span
+                className={`sensor-item ${readings.temperature !== null ? 'loaded' : ''}`}
+                onClick={() => setSensorModalOpen(true)}
               >
-                Start New Advisory
+                <span className="sensor-img-emoji">🌡️</span>
+                <span className="sensor-label">Temp</span>
+                <span className="sensor-value">
+                  {readings.temperature !== null ? `${readings.temperature.toFixed(1)}°` : '--'}
+                </span>
+              </span>
+
+              <span
+                className={`sensor-item ${readings.humidity !== null ? 'loaded' : ''}`}
+                onClick={() => setSensorModalOpen(true)}
+              >
+                <span className="sensor-img-emoji">💧</span>
+                <span className="sensor-label">Humidity</span>
+                <span className="sensor-value">
+                  {readings.humidity !== null ? `${readings.humidity.toFixed(0)}%` : '--'}
+                </span>
+              </span>
+
+              <span
+                className={`sensor-item ${readings.moisture !== null ? 'loaded' : ''}`}
+                onClick={() => setSensorModalOpen(true)}
+              >
+                <span className="sensor-img-emoji">🌱</span>
+                <span className="sensor-label">Soil</span>
+                <span className="sensor-value">
+                  {readings.moisture !== null ? `${readings.moisture.toFixed(1)}%` : '--'}
+                </span>
+              </span>
+
+              <span
+                className={`sensor-item ${readings.crop ? 'loaded' : ''}`}
+                onClick={() => setSensorModalOpen(true)}
+              >
+                <span className="sensor-img-emoji">🌾</span>
+                <span className="sensor-label">Crop</span>
+                <span className="sensor-value">{readings.crop || '--'}</span>
+              </span>
+            </div>
+
+            <div className="perm-pill-row">
+              <button
+                type="button"
+                className={`perm-pill ${geo.permissionState === 'granted' ? 'granted' : ''}`}
+                onClick={() => setActivePopup('location')}
+                title="Location & Weather Autofill"
+              >
+                📍 {readings.city || (geo.permissionState === 'granted' ? 'Located' : 'Location')}
+              </button>
+              <button
+                type="button"
+                className={`perm-pill ${readings.serialConnected ? 'granted' : ''}`}
+                onClick={() => setActivePopup('serial')}
+                title="Arduino Serial Port"
+              >
+                🔌 {readings.serialConnected ? 'Serial Live' : 'Arduino'}
               </button>
             </div>
           </div>
-        )}
 
-        {/* No advisory yet message */}
-        {!currentAdvisory && (
-          <div style={{ padding: '40px', textAlign: 'center', color: '#666' }}>
-            <h3>Welcome to Farm EZ</h3>
-            <p>Provide crop, soil, and growth stage information to receive personalized fertilizer recommendations and timing advice.</p>
-            <p>Our multi-agent system will analyze your inputs and generate a comprehensive advisory.</p>
+          <div className="chat-viewport" ref={chatViewportRef}>
+            <div className="chat-inner">
+              {currentMessages.length === 0 ? (
+                <div className="empty-state">
+                  <div className="empty-icon">
+                    <img
+                      src="https://images.unsplash.com/photo-1500382017468-9049fed747ef?q=80&w=200&h=200&fit=crop"
+                      alt="Farm"
+                    />
+                  </div>
+                  <div className="empty-title">What can I help with? 🌾</div>
+                  <div className="empty-sub">
+                    Ask about fertilizers, soil health, crop stages, or get real-time sensor insights.
+                  </div>
+
+                  <div className="quick-prompts">
+                    {QUICK_PROMPTS.map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        className="quick-prompt-btn"
+                        onClick={() => void sendMessage(item.prompt)}
+                      >
+                        <div className="quick-prompt-content">
+                          <span className="quick-prompt-label">{item.label}</span>
+                          <span className="quick-prompt-text">{item.text}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                currentMessages.map((msg) => (
+                  <div key={msg.id} className={`message-wrapper ${msg.sender}`}>
+                    <div className={`msg-avatar ${msg.sender === 'ai' ? 'ai' : 'user-av'}`}>
+                      {msg.sender === 'ai' ? '✦' : (user?.username?.[0] || 'U').toUpperCase()}
+                    </div>
+                    <div className={`message-bubble ${msg.sender}`}>
+                      {msg.sender === 'ai' ? (
+                        msg.content ? (
+                          <div dangerouslySetInnerHTML={{ __html: renderMarkdown(msg.content) }} />
+                        ) : (
+                          <div className="typing-indicator">
+                            <span />
+                            <span />
+                            <span />
+                          </div>
+                        )
+                      ) : (
+                        msg.content
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
-        )}
-      </main>
-    </div>
-  )
+
+          <div className="input-dock">
+            <div className="input-container">
+              <div className="input-box">
+                <textarea
+                  ref={textareaRef}
+                  id="prompt"
+                  placeholder="Ask FarmEZ anything about your farm…"
+                  rows={1}
+                  value={promptInput}
+                  onChange={(e) => {
+                    setPromptInput(e.target.value);
+                    e.target.style.height = 'auto';
+                    e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void sendMessage();
+                    }
+                  }}
+                />
+
+                <div className="input-actions">
+                  <button
+                    type="button"
+                    className={`icon-btn tts-btn ${ttsEnabled ? 'active' : ''}`}
+                    onClick={toggleTts}
+                    title={ttsEnabled ? 'Text to speech: on' : 'Text to speech: off'}
+                    aria-pressed={ttsEnabled}
+                  >
+                    {ttsEnabled ? '🔊' : '🔇'}
+                  </button>
+
+                  <button
+                    type="button"
+                    id="audio-btn"
+                    className={`icon-btn ${isRecording ? 'recording' : ''}`}
+                    onClick={() => void startRecording()}
+                    title="Voice input"
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="26"
+                      height="26"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M12 1v11" />
+                      <rect x="8" y="1" width="8" height="14" rx="4" />
+                      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                      <line x1="12" y1="19" x2="12" y2="23" />
+                      <line x1="8" y1="23" x2="16" y2="23" />
+                    </svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="send-btn"
+                    onClick={() => void sendMessage()}
+                    disabled={isStreaming || !promptInput.trim()}
+                    aria-label="Send message"
+                  >
+                    ➤
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className={`recording-backdrop ${isRecording ? 'show' : ''}`} />
+
+      <AuthOverlay visible={authVisible} onAuthenticated={(u) => handleEnterApp(u)} />
+
+      <PermissionPopups
+        activePopup={activePopup}
+        locationStatus={geo.permissionState}
+        locationLoading={geo.isLoading}
+        locationError={geo.error}
+        weatherSummary={weatherSummary}
+        serialSupported={serial.isSupported}
+        serialStatus={serial.permissionState}
+        serialConnected={Boolean(serial.port) || readings.serialConnected === true}
+        serialError={serial.error}
+        onAllowLocation={handleAllowLocation}
+        onSkipLocation={() => setActivePopup('serial')}
+        onAllowSerial={handleAllowSerial}
+        onSkipSerial={() => setActivePopup(null)}
+        onClose={() => setActivePopup(null)}
+      />
+
+      {sensorModalOpen && (
+        <SensorModal
+          readings={readings}
+          weatherLoading={geo.isLoading}
+          serialConnected={Boolean(serial.port) || readings.serialConnected === true}
+          onClose={() => setSensorModalOpen(false)}
+          onSave={(updated) => setReadings(updated)}
+          onTriggerLocationAutofill={handleAllowLocation}
+          onTriggerSerialConnect={handleAllowSerial}
+        />
+      )}
+    </>
+  );
 }
