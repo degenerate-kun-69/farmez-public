@@ -8,6 +8,14 @@ import {
   verifyPassword,
   verifySessionToken,
 } from './auth';
+import {
+  buildResponseCacheKey,
+  checkRateLimit,
+  getCachedReply,
+  getClientIdentifier,
+  rateLimitHeaders,
+  setCachedReply,
+} from './cache_and_limit';
 import { prepareCompressedContext } from './compression';
 import {
   DbChatMessage,
@@ -320,6 +328,19 @@ async function handleTranscribe(request: Request, env: WorkerEnv): Promise<Respo
     );
   }
 
+  const aiRl = await checkRateLimit(env, 'ai_stt', user.id, 20, 60);
+  if (!aiRl.allowed) {
+    return jsonResponse(
+      {
+        success: false,
+        error: `AI rate limit exceeded. Try again in ${aiRl.resetSeconds}s.`,
+        retry_after: aiRl.resetSeconds,
+      },
+      429,
+      rateLimitHeaders(aiRl)
+    );
+  }
+
   const formData = await request.formData().catch(() => null);
   if (!formData) {
     return jsonResponse({ success: false, error: 'Invalid multipart form data.' }, 400);
@@ -431,11 +452,63 @@ async function handleChatStream(
     return jsonResponse({ success: false, error: 'Message is required' }, 400);
   }
 
+  const model = env.GEMINI_MODEL?.trim() || 'gemini-3.6-flash';
+  const cacheKey = await buildResponseCacheKey(model, message, sensorContext, user);
+  const cached = await getCachedReply(env, cacheKey);
+
+  if (cached?.reply) {
+    await db.ensureChatSession(sessionId, user.id, user.username, message);
+    await db.saveChatMessage(sessionId, user.username, 'user', message);
+    await db.saveChatMessage(sessionId, user.username, 'ai', cached.reply);
+
+    const encoder = new TextEncoder();
+    const cachedStream = new ReadableStream({
+      start(controller) {
+        const words = cached.reply.split(/(\s+)/);
+        for (let i = 0; i < words.length; i += 8) {
+          const chunk = words.slice(i, i + 8).join('');
+          if (chunk) {
+            controller.enqueue(
+              encoder.encode(`data: ${JSON.stringify({ type: 'token', token: chunk })}\n\n`)
+            );
+          }
+        }
+        controller.enqueue(
+          encoder.encode(
+            `data: ${JSON.stringify({ type: 'done', session_id: sessionId, cached: true })}\n\n`
+          )
+        );
+        controller.close();
+      },
+    });
+
+    return new Response(cachedStream, {
+      headers: {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'X-Cache': 'HIT',
+      },
+    });
+  }
+
   const apiKey = env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return jsonResponse(
       { success: false, error: 'GEMINI_API_KEY is not configured in Worker secrets.' },
       503
+    );
+  }
+
+  const aiRl = await checkRateLimit(env, 'ai_chat', user.id, 20, 60);
+  if (!aiRl.allowed) {
+    return jsonResponse(
+      {
+        success: false,
+        error: `Rate limit exceeded. Try again in ${aiRl.resetSeconds}s.`,
+        retry_after: aiRl.resetSeconds,
+      },
+      429,
+      rateLimitHeaders(aiRl)
     );
   }
 
@@ -445,7 +518,6 @@ async function handleChatStream(
 
   await db.saveChatMessage(sessionId, user.username, 'user', message);
 
-  const model = env.GEMINI_MODEL?.trim() || 'gemini-3.6-flash';
   const systemInstruction = buildSystemInstruction(sensorContext, user, summary);
   const contents = buildGeminiContents(recentMessages, message);
 
@@ -514,9 +586,17 @@ async function handleChatStream(
       }
 
       if (fullResponse.trim()) {
-        await db.saveChatMessage(sessionId, user.username, 'ai', fullResponse.trim());
+        const trimmed = fullResponse.trim();
+        await db.saveChatMessage(sessionId, user.username, 'ai', trimmed);
+        await setCachedReply(env, cacheKey, {
+          reply: trimmed,
+          model,
+          cachedAt: new Date().toISOString(),
+        });
       }
-      await writer.write(encoder.encode(`data: ${JSON.stringify({ type: 'done', session_id: sessionId })}\n\n`));
+      await writer.write(
+        encoder.encode(`data: ${JSON.stringify({ type: 'done', session_id: sessionId, cached: false })}\n\n`)
+      );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Streaming interrupted';
       await writer.write(encoder.encode(`data: ${JSON.stringify({ type: 'error', error: msg })}\n\n`));
@@ -531,6 +611,8 @@ async function handleChatStream(
     headers: {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
+      'X-Cache': 'MISS',
+      ...rateLimitHeaders(aiRl),
     },
   });
 }
@@ -557,11 +639,49 @@ export default {
         });
       }
 
+      const clientIp = getClientIdentifier(request);
+      const generalRl = await checkRateLimit(env, 'api_general', clientIp, 60, 60);
+      if (!generalRl.allowed) {
+        return jsonResponse(
+          {
+            success: false,
+            error: `Too many requests. Try again in ${generalRl.resetSeconds}s.`,
+            retry_after: generalRl.resetSeconds,
+          },
+          429,
+          rateLimitHeaders(generalRl)
+        );
+      }
+
       if (pathname === '/api/auth/register' && request.method === 'POST') {
+        const authRl = await checkRateLimit(env, 'api_auth', clientIp, 15, 60);
+        if (!authRl.allowed) {
+          return jsonResponse(
+            {
+              success: false,
+              error: `Too many auth attempts. Try again in ${authRl.resetSeconds}s.`,
+              retry_after: authRl.resetSeconds,
+            },
+            429,
+            rateLimitHeaders(authRl)
+          );
+        }
         return await handleRegister(request, env);
       }
 
       if (pathname === '/api/auth/login' && request.method === 'POST') {
+        const authRl = await checkRateLimit(env, 'api_auth', clientIp, 15, 60);
+        if (!authRl.allowed) {
+          return jsonResponse(
+            {
+              success: false,
+              error: `Too many login attempts. Try again in ${authRl.resetSeconds}s.`,
+              retry_after: authRl.resetSeconds,
+            },
+            429,
+            rateLimitHeaders(authRl)
+          );
+        }
         return await handleLogin(request, env);
       }
 

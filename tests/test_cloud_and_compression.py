@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import auth
 import context_compression
+import rate_limit_and_cache
 import supabase_store
 
 
@@ -97,3 +98,56 @@ def test_supabase_store_configuration_and_request(monkeypatch):
         )
         assert msg_id == 42
         assert mock_req.call_count >= 2
+
+
+def test_response_cache_deterministic_key_and_persistence(tmp_path):
+    key_a = rate_limit_and_cache.build_response_cache_key(
+        model="gemini-3.6-flash",
+        prompt="  What   fertilizer for   wheat? ",
+        sensor_data={"N": 50, "P": 30, "K": 40, "crop": "Wheat"},
+        user_profile={"soil_type": "Loam"},
+    )
+    key_b = rate_limit_and_cache.build_response_cache_key(
+        model="gemini-3.6-flash",
+        prompt="what fertilizer for wheat?",
+        sensor_data={"crop": "wheat", "K": 40, "P": 30, "N": 50},
+        user_profile={"soil_type": "loam"},
+    )
+    key_diff_data = rate_limit_and_cache.build_response_cache_key(
+        model="gemini-3.6-flash",
+        prompt="what fertilizer for wheat?",
+        sensor_data={"crop": "wheat", "K": 40, "P": 30, "N": 80},
+        user_profile={"soil_type": "loam"},
+    )
+    assert key_a == key_b
+    assert key_a != key_diff_data
+
+    db_file = tmp_path / "cache.db"
+    cache = rate_limit_and_cache.ResponseCache(str(db_file), ttl_seconds=3600)
+    cache.init_db()
+    assert cache.get(key_a) is None
+
+    cache.set(key_a, "Apply 110 kg/ha Urea.")
+    assert cache.get(key_a) == "Apply 110 kg/ha Urea."
+
+    # Verify SQLite persistence across fresh cache instance
+    cache_reloaded = rate_limit_and_cache.ResponseCache(str(db_file), ttl_seconds=3600)
+    assert cache_reloaded.get(key_b) == "Apply 110 kg/ha Urea."
+
+
+def test_rate_limiter_enforces_limit_and_headers():
+    limiter = rate_limit_and_cache.RateLimiter()
+    r1 = limiter.check("ai_chat", "user_1", limit=2, window_seconds=60)
+    r2 = limiter.check("ai_chat", "user_1", limit=2, window_seconds=60)
+    r3 = limiter.check("ai_chat", "user_1", limit=2, window_seconds=60)
+    other_user = limiter.check("ai_chat", "user_2", limit=2, window_seconds=60)
+
+    assert r1["allowed"] is True and r1["remaining"] == 1
+    assert r2["allowed"] is True and r2["remaining"] == 0
+    assert r3["allowed"] is False and r3["remaining"] == 0
+    assert other_user["allowed"] is True
+
+    hdrs = rate_limit_and_cache.RateLimiter.headers(r3)
+    assert hdrs["X-RateLimit-Limit"] == "2"
+    assert hdrs["X-RateLimit-Remaining"] == "0"
+    assert int(hdrs["Retry-After"]) >= 1

@@ -59,6 +59,11 @@ fertilizer_orchestrate = _fm_module.orchestrate
 # Import LangChain components
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from context_compression import compress_history_messages
+from rate_limit_and_cache import (
+    RateLimiter,
+    ResponseCache,
+    build_response_cache_key,
+)
 from supabase_store import (
     ensure_chat_session_supabase,
     is_supabase_configured,
@@ -107,6 +112,47 @@ npk_data = load_npk_composition(NPK_DATA_PATH)
 
 # Conversation history for each session (in-memory, use Redis for production)
 conversation_history = {}
+rate_limiter = RateLimiter()
+response_cache = ResponseCache(CHAT_DB_PATH)
+
+
+def _client_ip() -> str:
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.remote_addr or "local"
+
+
+@app.before_request
+def enforce_api_rate_limit():
+    if not request.path.startswith("/api/") or request.path == "/api/health":
+        return None
+    ip = _client_ip()
+    general = rate_limiter.check("api_general", ip, limit=60, window_seconds=60)
+    if not general["allowed"]:
+        resp = jsonify({
+            "success": False,
+            "error": f"Too many requests. Try again in {general['reset_seconds']}s.",
+            "retry_after": general["reset_seconds"],
+        })
+        resp.status_code = 429
+        for k, v in RateLimiter.headers(general).items():
+            resp.headers[k] = v
+        return resp
+
+    if request.path in ("/api/auth/login", "/api/auth/register") and request.method == "POST":
+        auth_rl = rate_limiter.check("api_auth", ip, limit=15, window_seconds=60)
+        if not auth_rl["allowed"]:
+            resp = jsonify({
+                "success": False,
+                "error": f"Too many auth attempts. Try again in {auth_rl['reset_seconds']}s.",
+                "retry_after": auth_rl["reset_seconds"],
+            })
+            resp.status_code = 429
+            for k, v in RateLimiter.headers(auth_rl).items():
+                resp.headers[k] = v
+            return resp
+    return None
 
 
 def _history_cache_key(username: str, session_id: str) -> str:
@@ -728,6 +774,39 @@ def chat():
         history = get_or_load_runtime_history(username, session_id)
         user_id = current_user.get('user_uuid') or current_user.get('id')
         sensor.set_user_context(user_id)
+        sensor_ctx = data.get('sensor_context') if isinstance(data.get('sensor_context'), dict) else (sensor.get_reading(user_id=user_id) or {})
+        resp_cache_key = build_response_cache_key(MODEL_NAME, user_message, sensor_ctx, current_user)
+        cached_reply = response_cache.get(resp_cache_key)
+
+        if cached_reply:
+            history.append({
+                'user': user_message,
+                'agent': cached_reply,
+                'timestamp': datetime.now().isoformat()
+            })
+            save_chat_message(username, session_id, 'user', user_message, user_uuid=str(user_id or ''))
+            save_chat_message(username, session_id, 'ai', cached_reply, user_uuid=str(user_id or ''))
+            resp = jsonify({
+                'success': True,
+                'response': cached_reply,
+                'cached': True,
+                'timestamp': datetime.now().isoformat(),
+                'session_id': session_id
+            })
+            resp.headers['X-Cache'] = 'HIT'
+            return resp
+
+        ai_rl = rate_limiter.check("ai_chat", str(user_id or _client_ip()), limit=20, window_seconds=60)
+        if not ai_rl["allowed"]:
+            resp = jsonify({
+                'success': False,
+                'error': f"Rate limit exceeded. Try again in {ai_rl['reset_seconds']}s.",
+                'retry_after': ai_rl['reset_seconds'],
+            })
+            resp.status_code = 429
+            for k, v in RateLimiter.headers(ai_rl).items():
+                resp.headers[k] = v
+            return resp
         
         # Invoke agent with full conversation history for proper RAG context
         logger.info(f"Processing message from session {session_id}: {user_message[:50]}...")
@@ -744,7 +823,9 @@ def chat():
         else:
             agent_response = str(response)
         
-        # Store in history
+        # Store in history & response cache
+        if agent_response and agent_response.strip():
+            response_cache.set(resp_cache_key, agent_response.strip())
         history.append({
             'user': user_message,
             'agent': agent_response,
@@ -761,12 +842,17 @@ def chat():
         else:
             conversation_history[cache_key] = history
         
-        return jsonify({
+        resp = jsonify({
             'success': True,
             'response': agent_response,
+            'cached': False,
             'timestamp': datetime.now().isoformat(),
             'session_id': session_id
         })
+        resp.headers['X-Cache'] = 'MISS'
+        for k, v in RateLimiter.headers(ai_rl).items():
+            resp.headers[k] = v
+        return resp
         
     except Exception as e:
         logger.error(f"Error in chat endpoint: {e}", exc_info=True)
@@ -802,6 +888,44 @@ def chat_stream():
         history = get_or_load_runtime_history(username, session_id)
         user_id = current_user.get('user_uuid') or current_user.get('id')
         sensor.set_user_context(user_id)
+        sensor_ctx = data.get('sensor_context') if isinstance(data.get('sensor_context'), dict) else (sensor.get_reading(user_id=user_id) or {})
+        resp_cache_key = build_response_cache_key(MODEL_NAME, user_message, sensor_ctx, current_user)
+        cached_reply = response_cache.get(resp_cache_key)
+
+        if cached_reply:
+            def cached_stream():
+                save_chat_message(username, session_id, 'user', user_message, user_uuid=str(user_id or ''))
+                save_chat_message(username, session_id, 'ai', cached_reply, user_uuid=str(user_id or ''))
+                history.append({
+                    'user': user_message,
+                    'agent': cached_reply,
+                    'timestamp': datetime.now().isoformat(),
+                })
+                for tk in _tokenize_for_fallback_stream(cached_reply):
+                    yield f"data: {json.dumps({'type': 'token', 'token': tk})}\n\n"
+                yield f"data: {json.dumps({'type': 'done', 'session_id': session_id, 'cached': True})}\n\n"
+
+            return Response(
+                stream_with_context(cached_stream()),
+                mimetype='text/event-stream',
+                headers={
+                    'Cache-Control': 'no-cache',
+                    'X-Accel-Buffering': 'no',
+                    'X-Cache': 'HIT',
+                }
+            )
+
+        ai_rl = rate_limiter.check("ai_chat", str(user_id or _client_ip()), limit=20, window_seconds=60)
+        if not ai_rl["allowed"]:
+            resp = jsonify({
+                'success': False,
+                'error': f"Rate limit exceeded. Try again in {ai_rl['reset_seconds']}s.",
+                'retry_after': ai_rl['reset_seconds'],
+            })
+            resp.status_code = 429
+            for k, v in RateLimiter.headers(ai_rl).items():
+                resp.headers[k] = v
+            return resp
 
         history_messages = _build_compressed_llm_messages(username, user_id, session_id, user_message)
 
@@ -865,8 +989,10 @@ def chat_stream():
                 else:
                     conversation_history[cache_key] = history
 
+                if full_response and full_response.strip():
+                    response_cache.set(resp_cache_key, full_response.strip())
                 save_chat_message(username, session_id, 'ai', full_response, user_uuid=str(user_id or ''))
-                yield f"data: {json.dumps({'type': 'done', 'session_id': session_id})}\n\n"
+                yield f"data: {json.dumps({'type': 'done', 'session_id': session_id, 'cached': False})}\n\n"
 
             except Exception as stream_exc:
                 logger.error(f"Error in chat stream endpoint: {stream_exc}", exc_info=True)
@@ -877,7 +1003,9 @@ def chat_stream():
             mimetype='text/event-stream',
             headers={
                 'Cache-Control': 'no-cache',
-                'X-Accel-Buffering': 'no'
+                'X-Accel-Buffering': 'no',
+                'X-Cache': 'MISS',
+                **RateLimiter.headers(ai_rl),
             }
         )
 
@@ -966,8 +1094,17 @@ def fertilizer_advisory():
         if current_user:
             user_id = current_user.get('user_uuid') or current_user.get('id')
             sensor.set_user_context(user_id)
+        adv_cache_key = build_response_cache_key("advisory", "fertilizer_orchestrate", data, current_user)
+        cached_adv = response_cache.get(adv_cache_key)
+        if cached_adv:
+            resp = jsonify({'success': True, 'cached': True, **json.loads(cached_adv)})
+            resp.headers['X-Cache'] = 'HIT'
+            return resp
         result = fertilizer_orchestrate(data)
-        return jsonify({'success': True, **result})
+        response_cache.set(adv_cache_key, json.dumps(result))
+        resp = jsonify({'success': True, 'cached': False, **result})
+        resp.headers['X-Cache'] = 'MISS'
+        return resp
 
     except ValueError as exc:
         logger.warning(f"Advisory validation error: {exc}")
